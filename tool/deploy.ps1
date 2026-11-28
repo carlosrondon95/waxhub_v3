@@ -14,7 +14,9 @@ flutter build web --release
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host '2/3 Instalando dependencias del BFF...' -ForegroundColor Cyan
-npm --prefix bff ci
+# `install` y no `ci`: no borra node_modules, así no falla si queda algún
+# proceso de desarrollo con archivos abiertos.
+npm --prefix bff install --no-audit --no-fund
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host '3/3 Subiendo a Netlify...' -ForegroundColor Cyan
