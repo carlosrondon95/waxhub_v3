@@ -1,9 +1,11 @@
 import { Hono } from "hono";
-import type { AppEnv, Env } from "../env";
+import type { Config } from "../config";
+import type { AppContext, AppEnv } from "../env";
 import { requireAuth } from "../lib/auth";
-import { cacheKeyRequest, edgeCacheMatch, edgeCachePut, jsonCacheable, type CacheState } from "../lib/cache";
+import { cacheKey, cacheMatch, cachePut, jsonCacheEntry, jsonCacheable, type CacheState } from "../lib/cache";
 import { badRequest, upstreamError } from "../lib/errors";
 import { discardBody, isRecord, nonEmptyString } from "../lib/http";
+import { OVERPASS_FETCH_TIMEOUT_MS, OVERPASS_MIN_ATTEMPT_MS, OVERPASS_TOTAL_BUDGET_MS } from "../lib/timeouts";
 
 /**
  * Servidores públicos de Overpass, en orden: el principal y dos espejos de
@@ -16,10 +18,8 @@ export const OVERPASS_ENDPOINTS = [
   "https://overpass.private.coffee/api/interpreter",
 ];
 
-const OVERPASS_QUERY_TIMEOUT_SECONDS = 10;
-/** Espera máxima por servidor y en total (el cliente no debe quedarse colgado). */
-const OVERPASS_FETCH_TIMEOUT_MS = 10_000;
-const OVERPASS_TOTAL_BUDGET_MS = 24_000;
+/** Tope que se le pide al propio Overpass, algo menor que nuestra espera por servidor. */
+const OVERPASS_QUERY_TIMEOUT_SECONDS = 8;
 
 /** Los datos se consideran frescos 24 h… */
 const SHOPS_TTL_SECONDS = 24 * 60 * 60;
@@ -92,13 +92,13 @@ function buildQuery(lat: number, lng: number, radius: number): string {
 }
 
 /** Prueba cada servidor en orden hasta que uno devuelve un resultado válido. */
-async function queryOverpass(env: Env, query: string): Promise<unknown[]> {
+async function queryOverpass(env: Config, query: string): Promise<unknown[]> {
   const body = `data=${encodeURIComponent(query)}`;
   const startedAt = Date.now();
 
   for (const endpoint of OVERPASS_ENDPOINTS) {
     const remaining = OVERPASS_TOTAL_BUDGET_MS - (Date.now() - startedAt);
-    if (remaining < 1000) break;
+    if (remaining < OVERPASS_MIN_ATTEMPT_MS) break;
 
     let response: Response;
     try {
@@ -226,14 +226,14 @@ export function distanceMetres(lat1: number, lng1: number, lat2: number, lng2: n
 
 // ───────────── Caché de zonas ─────────────
 
-/** Lo que se guarda en la caché de borde: todas las tiendas de una zona y cuándo se consultaron. */
+/** Lo que se guarda en la caché: todas las tiendas de una zona y cuándo se consultaron. */
 interface CachedArea {
   fetchedAt: number;
   shops: Shop[];
 }
 
-async function readArea(cacheKey: Request): Promise<CachedArea | null> {
-  const response = await edgeCacheMatch(cacheKey);
+async function readArea(c: AppContext, entryKey: string): Promise<CachedArea | null> {
+  const response = await cacheMatch(c, entryKey);
   if (response === undefined) return null;
   try {
     const data: unknown = await response.json();
@@ -274,8 +274,8 @@ shops.get("/", async (c) => {
   const bucket = bucketRadius(radius);
   const key = `/shops?lat=${centreLat.toFixed(2)}&lng=${centreLng.toFixed(2)}&r=${bucket}`;
 
-  const cacheKey = cacheKeyRequest(key);
-  const cached = await readArea(cacheKey);
+  const entryKey = cacheKey(key);
+  const cached = await readArea(c, entryKey);
 
   let area: Shop[];
   let state: CacheState;
@@ -288,16 +288,7 @@ shops.get("/", async (c) => {
       area = mapShops(await queryOverpass(c.env, query));
       state = "MISS";
       const entry: CachedArea = { fetchedAt: Date.now(), shops: area };
-      edgeCachePut(
-        c,
-        cacheKey,
-        new Response(JSON.stringify(entry), {
-          headers: {
-            "Content-Type": "application/json; charset=utf-8",
-            "Cache-Control": `public, max-age=${SHOPS_STALE_TTL_SECONDS}`,
-          },
-        }),
-      );
+      cachePut(c, entryKey, jsonCacheEntry(entry, SHOPS_STALE_TTL_SECONDS));
     } catch (error) {
       // Overpass caído: mejor datos de hace unos días que un error.
       if (cached === null) throw error;

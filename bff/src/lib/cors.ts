@@ -1,4 +1,5 @@
-import type { AppMiddleware, Env } from "../env";
+import type { Config } from "../config";
+import type { AppMiddleware } from "../env";
 import { errorResponse } from "./errors";
 
 /** Cualquier puerto de localhost (Flutter web en desarrollo usa uno distinto cada vez). */
@@ -18,16 +19,40 @@ export function parseAllowedOrigins(raw: string | undefined): string[] {
     .filter((origin) => origin !== "");
 }
 
-export function isOriginAllowed(origin: string, env: Env): boolean {
+/** Dónde llegó la petición: sirve para reconocer a la propia web (mismo origen). */
+export interface RequestTarget {
+  /** URL completa de la petición. */
+  url: string;
+  /** Cabecera `Host`, si viene. */
+  host?: string;
+}
+
+/**
+ * La web de WaxHub se sirve desde el mismo sitio que el BFF. El navegador envía
+ * `Origin` también en peticiones del mismo origen cuando no son GET (subidas y
+ * borrados), así que hay que reconocerlo y dejarlo pasar.
+ */
+function isSameOrigin(origin: string, target: RequestTarget): boolean {
+  try {
+    if (origin === new URL(target.url).origin) return true;
+  } catch {
+    // URL de petición ilegible: se decide solo con la cabecera Host.
+  }
+  return target.host !== undefined && target.host !== "" && origin === `https://${target.host}`;
+}
+
+export function isOriginAllowed(origin: string, config: Pick<Config, "ALLOWED_ORIGINS">, target?: RequestTarget): boolean {
   if (LOCAL_ORIGIN.test(origin)) return true;
-  return parseAllowedOrigins(env.ALLOWED_ORIGINS).includes(origin);
+  if (target !== undefined && isSameOrigin(origin, target)) return true;
+  return parseAllowedOrigins(config.ALLOWED_ORIGINS).includes(origin);
 }
 
 /**
  * CORS:
  * - Imágenes públicas (GET): abiertas a cualquier origen (`*`), no llevan credenciales.
- * - Resto (JSON): solo los orígenes de `ALLOWED_ORIGINS` y `http://localhost:*`.
- *   Un navegador en otro origen recibe 403 antes de gastar cuota de Discogs/Overpass.
+ * - Resto (JSON): el propio sitio, `http://localhost:*` y los orígenes de
+ *   `ALLOWED_ORIGINS`. Un navegador en otro origen recibe 403 antes de gastar
+ *   cuota de Discogs/Overpass.
  * - Las apps nativas (Android) no envían `Origin` y pasan sin cabeceras CORS.
  */
 export const cors: AppMiddleware = async (c, next) => {
@@ -40,7 +65,7 @@ export const cors: AppMiddleware = async (c, next) => {
     return;
   }
 
-  if (origin !== undefined && !isOriginAllowed(origin, c.env)) {
+  if (origin !== undefined && !isOriginAllowed(origin, c.env, { url: c.req.url, host: c.req.header("Host") })) {
     return errorResponse("forbidden", "Origen no permitido.", { headers: { Vary: "Origin" } });
   }
 

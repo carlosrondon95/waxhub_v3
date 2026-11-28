@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   authHeader,
+  cache,
   call,
   callsTo,
   errorCode,
@@ -359,5 +360,29 @@ describe("errores de Discogs", () => {
     expect(response.status).toBe(502);
     expect(await errorCode(response)).toBe("upstream_error");
     expect(callsTo(DISCOGS)).toHaveLength(0);
+  });
+});
+
+describe("caché de respuestas", () => {
+  it("si la caché falla, la búsqueda funciona igual (solo se pierde la optimización)", async () => {
+    mockHost(DISCOGS, () => json({ results: [{ id: 3, title: "Sin caché" }] }));
+    cache.failing = true;
+    const headers = await authHeader();
+
+    for (let i = 0; i < 2; i++) {
+      const response = await call("/v1/discogs/artists?q=cache%20caida", { headers });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("X-Cache")).toBe("MISS");
+      expect(await response.json()).toEqual({ results: [{ id: 3, name: "Sin caché" }] });
+    }
+    expect(callsTo(DISCOGS)).toHaveLength(2);
+  });
+
+  it("las respuestas JSON son privadas: el CDN de Netlify no debe guardarlas", async () => {
+    mockHost(DISCOGS, () => json({ results: [] }));
+    const response = await call("/v1/discogs/artists?q=no%20cdn", { headers: await authHeader() });
+    expect(response.headers.get("Cache-Control")).toBe("private, max-age=3600");
+    expect(response.headers.get("Netlify-CDN-Cache-Control")).toBeNull();
+    expect(response.headers.get("Netlify-Cache-Tag")).toBeNull();
   });
 });

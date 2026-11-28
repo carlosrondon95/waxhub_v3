@@ -1,13 +1,15 @@
-import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
-import { env } from "cloudflare:workers";
 import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
 import { afterEach, beforeEach, vi } from "vitest";
+import app from "../src/app";
 import type { Env } from "../src/env";
-import app from "../src/index";
 import { FIREBASE_JWKS_URL, resetAuthCache } from "../src/lib/auth";
 import { resetRateLimiter } from "../src/lib/rateLimit";
+import { MemoryBlobStore, MemoryResponseCache, RecordingCdnPurger } from "./fakes";
 
-export const BASE = "http://localhost:8787";
+/** Origen local de `netlify dev`. */
+export const BASE = "http://localhost:8888";
+/** Orígenes web adicionales que los tests configuran en `ALLOWED_ORIGINS`. */
+export const TEST_ALLOWED_ORIGINS = "https://waxhub95.web.app,https://waxhub95.firebaseapp.com";
 export const PROJECT_ID = "waxhub95";
 export const ISSUER = `https://securetoken.google.com/${PROJECT_ID}`;
 export const TEST_DISCOGS_KEY = "test-discogs-key";
@@ -17,7 +19,7 @@ export const TEST_DISCOGS_SECRET = "test-discogs-secret";
 
 const KID = "test-key-1";
 const signingKeys = await generateKeyPair("RS256", { extractable: true });
-/** Otra pareja de claves: firma tokens que el Worker NO debe aceptar. */
+/** Otra pareja de claves: firma tokens que el BFF NO debe aceptar. */
 const foreignKeys = await generateKeyPair("RS256", { extractable: true });
 
 const jwks = {
@@ -114,10 +116,24 @@ export function json(body: unknown, init: ResponseInit = {}): Response {
   });
 }
 
+// ───────────── Plataforma simulada ─────────────
+//
+// Un almacén, una caché y una purga por archivo de tests (cada archivo se
+// ejecuta en su propio contexto). Entre tests no se vacían: cada test usa sus
+// propios uid, búsquedas y URLs, igual que haría el tráfico real.
+
+export const media = new MemoryBlobStore();
+export const cache = new MemoryResponseCache();
+export const cdn = new RecordingCdnPurger();
+
 beforeEach(() => {
   handlers = [];
   outbound = [];
   jwksAvailable = true;
+  media.failing = false;
+  cache.failing = false;
+  cdn.failing = false;
+  cdn.calls = [];
   resetRateLimiter();
   resetAuthCache();
 
@@ -148,29 +164,41 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ───────────── Llamadas al Worker ─────────────
+// ───────────── Llamadas al BFF ─────────────
 
 export interface CallOptions extends RequestInit {
-  /** Sustituye bindings solo para esta llamada (p. ej. `AUTH_EMULATOR`). */
+  /** Sustituye configuración o piezas de plataforma solo para esta llamada (p. ej. `AUTH_EMULATOR`). */
   env?: Partial<Env>;
-  /** Origen del Worker; por defecto el de `wrangler dev`. */
+  /** Origen del BFF; por defecto el de `netlify dev`. */
   base?: string;
 }
 
-/** Llama al Worker y espera a sus tareas en segundo plano (escrituras en caché). */
-export async function call(path: string, options: CallOptions = {}): Promise<Response> {
-  const { env: overrides, base, ...init } = options;
-  const ctx = createExecutionContext();
-  const bindings: Env = {
-    ...env,
+/** Configuración y plataforma simulada con las que se ejecuta la app en los tests. */
+export function testEnv(overrides: Partial<Env> = {}): Env {
+  return {
+    FIREBASE_PROJECT_ID: PROJECT_ID,
+    ALLOWED_ORIGINS: TEST_ALLOWED_ORIGINS,
+    USER_AGENT: "WaxHub/2.0",
+    AUTH_EMULATOR: "false",
     DISCOGS_KEY: TEST_DISCOGS_KEY,
     DISCOGS_SECRET: TEST_DISCOGS_SECRET,
-    // Explícito: los tests no dependen de lo que haya en `.dev.vars`.
-    AUTH_EMULATOR: "false",
+    MEDIA: media,
+    CACHE: cache,
+    CDN: cdn,
     ...overrides,
   };
-  const response = await app.fetch(new Request(`${base ?? BASE}${path}`, init), bindings, ctx);
-  await waitOnExecutionContext(ctx);
+}
+
+/** Llama a la app y espera a sus tareas en segundo plano (escrituras en caché). */
+export async function call(path: string, options: CallOptions = {}): Promise<Response> {
+  const { env: overrides, base, ...init } = options;
+  const background: Promise<unknown>[] = [];
+  const response = await app.fetch(new Request(`${base ?? BASE}${path}`, init), testEnv(overrides), {
+    waitUntil: (promise: Promise<unknown>) => void background.push(promise),
+    passThroughOnException: () => undefined,
+    props: {},
+  });
+  await Promise.all(background);
   return response;
 }
 

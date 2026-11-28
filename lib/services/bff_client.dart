@@ -112,13 +112,17 @@ class BffClient {
   Future<String> uploadCover(Uint8List bytes, String contentType) =>
       _upload('POST', '/v1/media/covers', bytes, contentType);
 
-  /// `true` si la URL apunta a una imagen guardada en nuestro BFF.
-  bool isOwnMedia(String url) => url.startsWith('$_base/v1/media/');
+  /// `true` si la URL apunta a una imagen guardada en nuestro BFF. Se mira
+  /// solo la ruta: la misma imagen puede haberse guardado con otro dominio
+  /// (web en dominio propio, móvil con el de Netlify).
+  bool isOwnMedia(String url) =>
+      Uri.tryParse(url)?.path.startsWith('/v1/media/') ?? false;
 
   /// Borra una portada propia. No hace nada con URLs externas (Discogs).
   Future<void> deleteCover(String url) async {
-    if (!url.startsWith('$_base/v1/media/covers/')) return;
-    await _send('DELETE', Uri.parse(url));
+    final path = Uri.tryParse(url)?.path ?? '';
+    if (!path.startsWith('/v1/media/covers/')) return;
+    await _send('DELETE', _uri(path));
   }
 
   /// Borra todas las imágenes del usuario (al eliminar la cuenta).

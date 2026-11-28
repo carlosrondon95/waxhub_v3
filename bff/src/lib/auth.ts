@@ -7,10 +7,21 @@ import {
   type JSONWebKeySet,
   type JWTPayload,
 } from "jose";
-import type { AppMiddleware, AuthInfo, Env } from "../env";
+import type { Config } from "../config";
+import type { AppMiddleware, AuthInfo } from "../env";
 import { forbidden, rateLimited, unauthorized, upstreamError } from "./errors";
 import { discardBody, isRecord } from "./http";
 import { consumeRateLimit } from "./rateLimit";
+import { JWKS_TIMEOUT_MS } from "./timeouts";
+
+/**
+ * Autenticación. Todo lo que sabe de Firebase vive en este archivo.
+ *
+ * El resto del BFF solo usa `requireAuth` / `requireVerifiedEmail` y lee
+ * `c.get("auth")` → `{ uid, emailVerified }`. Para cambiar de proveedor de
+ * identidad basta con sustituir `verifyIdToken` por otra verificación que
+ * devuelva ese mismo `AuthInfo`; las rutas no cambian.
+ */
 
 /** Claves públicas (JWKS) con las que Firebase firma los ID tokens. */
 export const FIREBASE_JWKS_URL =
@@ -20,7 +31,6 @@ const JWKS_DEFAULT_TTL_MS = 60 * 60 * 1000;
 const JWKS_MAX_TTL_MS = 24 * 60 * 60 * 1000;
 /** Espera mínima entre dos descargas forzadas por un `kid` desconocido. */
 const JWKS_REFRESH_COOLDOWN_MS = 60 * 1000;
-const JWKS_TIMEOUT_MS = 5000;
 const CLOCK_TOLERANCE_SECONDS = 5;
 const MAX_UID_LENGTH = 128;
 
@@ -47,7 +57,7 @@ function parseMaxAgeMs(cacheControl: string | null): number | null {
   return Number.isFinite(ms) && ms > 0 ? Math.min(ms, JWKS_MAX_TTL_MS) : null;
 }
 
-async function downloadJwks(env: Env): Promise<JwksState> {
+async function downloadJwks(env: Config): Promise<JwksState> {
   let response: Response;
   try {
     response = await fetch(FIREBASE_JWKS_URL, {
@@ -88,7 +98,7 @@ async function downloadJwks(env: Env): Promise<JwksState> {
 }
 
 /** Devuelve el JWKS en caché; lo descarga si caducó o si aparece un `kid` nuevo (rotación). */
-async function getJwks(env: Env, kid: string): Promise<JwksState> {
+async function getJwks(env: Config, kid: string): Promise<JwksState> {
   const now = Date.now();
   const current = jwksState;
   if (current !== null && now < current.expiresAt) {
@@ -125,7 +135,7 @@ export function isLocalDevHostname(hostname: string): boolean {
  * la petición llegue a un host local. Así, aunque alguien activara la variable
  * en producción por error, un Worker desplegado seguiría exigiendo la firma.
  */
-function emulatorModeActive(env: Env, hostname: string): boolean {
+function emulatorModeActive(env: Config, hostname: string): boolean {
   return env.AUTH_EMULATOR === "true" && isLocalDevHostname(hostname);
 }
 
@@ -160,7 +170,7 @@ function verifyEmulatorToken(token: string, projectId: string, issuer: string): 
 }
 
 /** Verifica un ID token de Firebase y devuelve `uid` y `email_verified`. */
-export async function verifyIdToken(token: string, env: Env, hostname: string): Promise<AuthInfo> {
+export async function verifyIdToken(token: string, env: Config, hostname: string): Promise<AuthInfo> {
   const projectId = env.FIREBASE_PROJECT_ID;
   const issuer = `https://securetoken.google.com/${projectId}`;
 

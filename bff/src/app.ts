@@ -9,7 +9,10 @@ import { media } from "./routes/media";
 import { shops } from "./routes/shops";
 
 /**
- * BFF de WaxHub (Cloudflare Workers, plan gratuito).
+ * BFF de WaxHub. Esta app no sabe en qué plataforma corre: recibe la
+ * configuración y las piezas de plataforma (almacén de imágenes, caché, purga
+ * del CDN) en cada petición. En producción la invoca la función de Netlify
+ * `netlify/functions/api.mts`; en los tests, `test/helpers.ts`.
  *
  *   GET    /health                          público
  *   GET    /v1/discogs/artists?q=           token

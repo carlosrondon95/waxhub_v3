@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { IMG_MAX_BYTES } from "../src/routes/img";
-import { call, callsTo, errorCode, mockHost, outbound } from "./helpers";
+import { cache, call, callsTo, errorCode, mockHost, outbound } from "./helpers";
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
 
@@ -178,7 +178,7 @@ describe("GET /v1/img", () => {
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
 
-  it("cachea en el borde: la segunda petición no vuelve a Discogs", async () => {
+  it("cachea la respuesta: la segunda petición no vuelve a Discogs", async () => {
     mockHost("i.discogs.com", () => jpegResponse());
     const path = imgPath("https://i.discogs.com/cacheada.jpg");
 
@@ -198,5 +198,36 @@ describe("GET /v1/img", () => {
 
     mockHost("i.discogs.com", () => jpegResponse());
     expect((await call(path)).status).toBe(200);
+  });
+
+  describe("caché del CDN de Netlify", () => {
+    it("la imagen se cachea en el CDN un día y la clave solo depende de `u`", async () => {
+      mockHost("i.discogs.com", () => jpegResponse());
+      const path = imgPath("https://i.discogs.com/cdn-portada.jpg");
+
+      for (const response of [await call(path), await call(path)]) {
+        // Igual en la primera respuesta que en la servida desde la caché de la función.
+        expect(response.headers.get("Cache-Control")).toBe("public, max-age=86400");
+        expect(response.headers.get("Netlify-CDN-Cache-Control")).toBe("public, max-age=86400, durable");
+        expect(response.headers.get("Netlify-Vary")).toBe("query=u");
+      }
+    });
+
+    it("los errores no se cachean en el CDN", async () => {
+      const rejected = await call(imgPath("https://example.com/no.jpg"));
+      expect(rejected.status).toBe(400);
+      expect(rejected.headers.get("Cache-Control")).toBe("no-store");
+      expect(rejected.headers.get("Netlify-CDN-Cache-Control")).toBeNull();
+    });
+  });
+
+  it("si la caché de respuestas falla, la imagen se sirve igualmente", async () => {
+    mockHost("i.discogs.com", () => jpegResponse());
+    cache.failing = true;
+    const path = imgPath("https://i.discogs.com/sin-cache.jpg");
+
+    expect((await call(path)).status).toBe(200);
+    expect((await call(path)).status).toBe(200);
+    expect(callsTo("i.discogs.com")).toHaveLength(2);
   });
 });

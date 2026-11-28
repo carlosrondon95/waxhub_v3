@@ -1,17 +1,25 @@
 import { Hono } from "hono";
-import type { AppContext, AppEnv, Env } from "../env";
+import type { AppContext, AppEnv } from "../env";
 import { requireAuth, requireVerifiedEmail } from "../lib/auth";
 import { ApiError, badRequest, forbidden, notFound, upstreamError } from "../lib/errors";
 import { readCapped } from "../lib/http";
 
 /**
- * Imágenes pequeñas de usuario (avatar y portadas manuales) en Workers KV.
+ * Imágenes pequeñas de usuario (avatar y portadas manuales) en el almacén de
+ * blobs (`BlobStore`; en Netlify, el store `media` de Netlify Blobs).
  *
  * Claves:  avatars/<uid>/<aleatorio>.<ext>   y   covers/<uid>/<uuid>.<ext>
  * Cada subida crea un nombre nuevo, por eso las lecturas pueden cachearse
  * como inmutables: una imagen nueva siempre tiene una URL nueva.
  */
 export const MEDIA_MAX_BYTES = 400 * 1024;
+
+/**
+ * Tiempo que el CDN de Netlify guarda una imagen. El navegador la guarda un año
+ * (la URL es inmutable); el CDN solo un día, para que, si alguna vez fallara la
+ * purga al borrar, una imagen eliminada no siga sirviéndose más de 24 h.
+ */
+export const MEDIA_CDN_TTL_SECONDS = 86_400;
 
 interface ImageType {
   ext: "jpg" | "png" | "webp";
@@ -46,8 +54,29 @@ const FILE_PATTERN = /^[A-Za-z0-9-]{8,64}\.(jpg|png|webp)$/;
 
 type Folder = "avatars" | "covers";
 
-interface MediaMetadata {
-  contentType: string;
+// ───────────── Etiquetas de caché del CDN ─────────────
+//
+// Cada imagen servida lleva dos etiquetas. Al borrar se purgan en el CDN para
+// que la imagen deje de servirse aunque estuviera cacheada.
+
+/** Todas las imágenes de un usuario (se purga al borrar la cuenta). */
+export function userCacheTag(uid: string): string {
+  return `media-user-${uid}`;
+}
+
+/** Una imagen concreta; `file` es `<nombre>.<ext>`. Los nombres son aleatorios y no se repiten. */
+export function fileCacheTag(file: string): string {
+  return `media-file-${file.slice(0, file.lastIndexOf("."))}`;
+}
+
+/** Purga en el CDN; si falla no se deshace el borrado: el CDN caduca la copia en un día. */
+async function purgeCdn(c: AppContext, tags: string[]): Promise<void> {
+  if (tags.length === 0) return;
+  try {
+    await c.env.CDN.purgeTags(tags);
+  } catch {
+    console.error(`No se pudo purgar el CDN (${tags.length} etiquetas); las copias caducan solas en 24 h.`);
+  }
 }
 
 // ───────────── Utilidades ─────────────
@@ -56,7 +85,7 @@ function storageError(): ApiError {
   return upstreamError("El almacenamiento de imágenes no está disponible en este momento.");
 }
 
-/** uid del token, validado para usarlo dentro de una clave de KV. */
+/** uid del token, validado para usarlo dentro de una clave del almacén. */
 function ownerUid(c: AppContext): string {
   const { uid } = c.get("auth");
   if (!UID_PATTERN.test(uid)) throw forbidden("Tu cuenta no puede usar el almacenamiento de imágenes.");
@@ -87,23 +116,10 @@ async function readImageUpload(c: AppContext): Promise<{ bytes: Uint8Array; mime
   return { bytes, mime, type };
 }
 
-/** Todas las claves bajo un prefijo (KV pagina de 1000 en 1000). */
-async function listKeys(kv: KVNamespace, prefix: string): Promise<string[]> {
-  const names: string[] = [];
-  let cursor: string | undefined;
-  for (;;) {
-    const page = await kv.list({ prefix, cursor });
-    for (const key of page.keys) names.push(key.name);
-    if (page.list_complete) break;
-    cursor = page.cursor;
-  }
-  return names;
-}
-
-async function deleteKeys(kv: KVNamespace, names: string[]): Promise<void> {
+async function deleteKeys(c: AppContext, keys: string[]): Promise<void> {
   const batchSize = 20;
-  for (let i = 0; i < names.length; i += batchSize) {
-    await Promise.all(names.slice(i, i + batchSize).map((name) => kv.delete(name)));
+  for (let i = 0; i < keys.length; i += batchSize) {
+    await Promise.all(keys.slice(i, i + batchSize).map((key) => c.env.MEDIA.delete(key)));
   }
 }
 
@@ -112,9 +128,8 @@ function randomHex(byteLength: number): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function store(env: Env, key: string, bytes: Uint8Array, mime: string): Promise<void> {
-  const metadata: MediaMetadata = { contentType: mime };
-  await env.MEDIA.put(key, bytes, { metadata });
+function fileOf(key: string): string {
+  return key.slice(key.lastIndexOf("/") + 1);
 }
 
 function publicUrl(c: AppContext, key: string): string {
@@ -132,14 +147,16 @@ media.put("/avatar", requireAuth, requireVerifiedEmail, async (c) => {
   const prefix = `avatars/${uid}/`;
   const key = `${prefix}${randomHex(16)}.${type.ext}`;
 
+  let previous: string[];
   try {
-    await store(c.env, key, bytes, mime);
+    await c.env.MEDIA.put(key, bytes, mime);
     // Primero se guarda el nuevo y después se borran los anteriores.
-    const previous = (await listKeys(c.env.MEDIA, prefix)).filter((name) => name !== key);
-    await deleteKeys(c.env.MEDIA, previous);
+    previous = (await c.env.MEDIA.list(prefix)).filter((name) => name !== key);
+    await deleteKeys(c, previous);
   } catch {
     throw storageError();
   }
+  await purgeCdn(c, previous.map((name) => fileCacheTag(fileOf(name))));
   return c.json({ url: publicUrl(c, key) });
 });
 
@@ -150,7 +167,7 @@ media.post("/covers", requireAuth, requireVerifiedEmail, async (c) => {
   const key = `covers/${uid}/${crypto.randomUUID()}.${type.ext}`;
 
   try {
-    await store(c.env, key, bytes, mime);
+    await c.env.MEDIA.put(key, bytes, mime);
   } catch {
     throw storageError();
   }
@@ -168,6 +185,7 @@ media.delete("/covers/:uid/:file", requireAuth, async (c) => {
   } catch {
     throw storageError();
   }
+  await purgeCdn(c, [fileCacheTag(file)]);
   return c.body(null, 204);
 });
 
@@ -178,13 +196,14 @@ media.delete("/", requireAuth, async (c) => {
   if (UID_PATTERN.test(uid)) {
     try {
       const [avatars, covers] = await Promise.all([
-        listKeys(c.env.MEDIA, `avatars/${uid}/`),
-        listKeys(c.env.MEDIA, `covers/${uid}/`),
+        c.env.MEDIA.list(`avatars/${uid}/`),
+        c.env.MEDIA.list(`covers/${uid}/`),
       ]);
-      await deleteKeys(c.env.MEDIA, [...avatars, ...covers]);
+      await deleteKeys(c, [...avatars, ...covers]);
     } catch {
       throw storageError();
     }
+    await purgeCdn(c, [userCacheTag(uid)]);
   }
   return c.body(null, 204);
 });
@@ -195,26 +214,30 @@ async function serve(c: AppContext, folder: Folder): Promise<Response> {
   const missing = notFound("La imagen no existe.");
   if (!UID_PATTERN.test(uid) || !FILE_PATTERN.test(file)) throw missing;
 
-  let found: KVNamespaceGetWithMetadataResult<ArrayBuffer, MediaMetadata>;
+  let found;
   try {
-    found = await c.env.MEDIA.getWithMetadata<MediaMetadata>(`${folder}/${uid}/${file}`, "arrayBuffer");
+    found = await c.env.MEDIA.get(`${folder}/${uid}/${file}`);
   } catch {
     throw storageError();
   }
-  if (found.value === null) throw missing;
+  if (found === null) throw missing;
 
   // Se sirve el tipo guardado, pero solo si es uno de los admitidos.
-  const stored = found.metadata?.contentType;
+  const stored = found.contentType;
   const extension = file.slice(file.lastIndexOf(".") + 1);
   const contentType =
-    stored !== undefined && stored in IMAGE_TYPES ? stored : (CONTENT_TYPE_BY_EXT[extension] ?? "application/octet-stream");
+    stored !== null && stored in IMAGE_TYPES ? stored : (CONTENT_TYPE_BY_EXT[extension] ?? "application/octet-stream");
 
-  return new Response(found.value, {
+  return new Response(found.data, {
     status: 200,
     headers: {
       "Content-Type": contentType,
-      "Content-Length": String(found.value.byteLength),
+      "Content-Length": String(found.data.byteLength),
       "Cache-Control": "public, max-age=31536000, immutable",
+      // Para el CDN de Netlify: lo cachea (también en su caché compartida) y lo
+      // etiqueta para poder purgarlo cuando el usuario borra la imagen.
+      "Netlify-CDN-Cache-Control": `public, max-age=${MEDIA_CDN_TTL_SECONDS}, durable`,
+      "Netlify-Cache-Tag": `${userCacheTag(uid)},${fileCacheTag(file)}`,
       "Access-Control-Allow-Origin": "*",
       "Cross-Origin-Resource-Policy": "cross-origin",
       "X-Content-Type-Options": "nosniff",

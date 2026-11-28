@@ -184,6 +184,20 @@ void main() {
     expect(calls.single.url.path, '/v1/media/covers/u1/a.jpg');
   });
 
+  test('una portada guardada con otro dominio se borra en nuestro BFF', () async {
+    final calls = <http.Request>[];
+    final client = clientWith((req) async {
+      calls.add(req);
+      return http.Response('', 204);
+    });
+    const other = 'https://otro-dominio.example/v1/media/covers/u1/b.png';
+
+    expect(client.isOwnMedia(other), isTrue);
+    await client.deleteCover(other);
+
+    expect(calls.single.url.toString(), '$base/v1/media/covers/u1/b.png');
+  });
+
   test('no envía cabecera de autorización sin sesión', () async {
     late http.Request seen;
     final client = clientWith((req) async {

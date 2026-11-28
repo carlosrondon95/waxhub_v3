@@ -1,7 +1,6 @@
-import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
-import { MEDIA_MAX_BYTES } from "../src/routes/media";
-import { authHeader, BASE, call, errorCode, outbound, type TokenOptions } from "./helpers";
+import { describe, expect, it, vi } from "vitest";
+import { fileCacheTag, MEDIA_CDN_TTL_SECONDS, MEDIA_MAX_BYTES, userCacheTag } from "../src/routes/media";
+import { authHeader, BASE, call, cdn, errorCode, media, outbound, type TokenOptions } from "./helpers";
 
 // Cabeceras mínimas de cada formato (magic bytes) con relleno.
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x01, 0x02, 0x03]);
@@ -31,18 +30,15 @@ async function uploadedUrl(response: Response): Promise<string> {
   return body.url;
 }
 
-/** Ruta relativa de una URL devuelta por el Worker. */
+/** Ruta relativa de una URL devuelta por el BFF. */
 function pathOf(url: string): string {
   expect(url.startsWith(`${BASE}/v1/media/`)).toBe(true);
   return url.slice(BASE.length);
 }
 
 async function keysOf(uid: string): Promise<string[]> {
-  const [avatars, covers] = await Promise.all([
-    env.MEDIA.list({ prefix: `avatars/${uid}/` }),
-    env.MEDIA.list({ prefix: `covers/${uid}/` }),
-  ]);
-  return [...avatars.keys, ...covers.keys].map((key) => key.name);
+  const [avatars, covers] = await Promise.all([media.list(`avatars/${uid}/`), media.list(`covers/${uid}/`)]);
+  return [...avatars, ...covers];
 }
 
 describe("subida de imágenes: validación", () => {
@@ -149,10 +145,10 @@ describe("ida y vuelta", () => {
       method: "POST",
       headers: { ...(await authHeader({ uid: "origen" })), "Content-Type": "image/png" },
       body: PNG,
-      base: "https://waxhub-bff.example.workers.dev",
+      base: "https://waxhub.example.netlify.app",
     });
     const { url } = (await response.json()) as { url: string };
-    expect(url.startsWith("https://waxhub-bff.example.workers.dev/v1/media/covers/origen/")).toBe(true);
+    expect(url.startsWith("https://waxhub.example.netlify.app/v1/media/covers/origen/")).toBe(true);
   });
 
   it("avatar: cada subida sustituye a la anterior", async () => {
@@ -277,5 +273,111 @@ describe("borrado y propiedad", () => {
 
     const empty = await call("/v1/media", { method: "DELETE", headers: await authHeader({ uid: "sin-nada" }) });
     expect(empty.status).toBe(204);
+  });
+});
+
+describe("caché del CDN de Netlify", () => {
+  /** Etiqueta de archivo que corresponde a una URL devuelta por el BFF. */
+  function fileTag(url: string): string {
+    const file = url.slice(url.lastIndexOf("/") + 1);
+    return fileCacheTag(file);
+  }
+
+  it("las lecturas se cachean en el CDN un día, con etiquetas de usuario y de archivo", async () => {
+    const url = await uploadedUrl(await upload("covers", PNG, "image/png", { uid: "cdn-lectura" }));
+    const response = await call(pathOf(url));
+
+    // El navegador la guarda un año (contrato); el CDN, un día y en su caché compartida.
+    expect(response.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+    expect(response.headers.get("Netlify-CDN-Cache-Control")).toBe(`public, max-age=${MEDIA_CDN_TTL_SECONDS}, durable`);
+    expect(MEDIA_CDN_TTL_SECONDS).toBe(86_400);
+    const tags = response.headers.get("Netlify-Cache-Tag")?.split(",") ?? [];
+    expect(tags).toEqual([userCacheTag("cdn-lectura"), fileTag(url)]);
+    expect(tags).toEqual(["media-user-cdn-lectura", expect.stringMatching(/^media-file-[0-9a-f-]{36}$/)]);
+  });
+
+  it("los errores de lectura no se cachean en el CDN", async () => {
+    const response = await call("/v1/media/covers/cdn-nadie/00000000-0000-0000-0000-000000000000.png");
+    expect(response.status).toBe(404);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Netlify-CDN-Cache-Control")).toBeNull();
+  });
+
+  it("subir no purga nada (es una URL nueva)", async () => {
+    await uploadedUrl(await upload("covers", JPEG, "image/jpeg", { uid: "cdn-subida" }));
+    await uploadedUrl(await upload("avatar", JPEG, "image/jpeg", { uid: "cdn-subida" }));
+    expect(cdn.calls).toEqual([]);
+  });
+
+  it("borrar una portada purga su etiqueta", async () => {
+    const uid = "cdn-borra-portada";
+    const url = await uploadedUrl(await upload("covers", JPEG, "image/jpeg", { uid }));
+    const response = await call(pathOf(url), { method: "DELETE", headers: await authHeader({ uid }) });
+    expect(response.status).toBe(204);
+    expect(cdn.calls).toEqual([[fileTag(url)]]);
+  });
+
+  it("cambiar el avatar purga solo el avatar anterior", async () => {
+    const uid = "cdn-cambia-avatar";
+    const first = await uploadedUrl(await upload("avatar", JPEG, "image/jpeg", { uid }));
+    expect(cdn.calls).toEqual([]);
+    await uploadedUrl(await upload("avatar", PNG, "image/png", { uid }));
+    expect(cdn.calls).toEqual([[fileTag(first)]]);
+  });
+
+  it("DELETE /v1/media purga la etiqueta del usuario", async () => {
+    const uid = "cdn-baja";
+    await uploadedUrl(await upload("covers", JPEG, "image/jpeg", { uid }));
+    const response = await call("/v1/media", { method: "DELETE", headers: await authHeader({ uid }) });
+    expect(response.status).toBe(204);
+    expect(cdn.calls).toEqual([[userCacheTag(uid)]]);
+  });
+
+  it("un intento de borrado ajeno no purga nada", async () => {
+    const url = await uploadedUrl(await upload("covers", JPEG, "image/jpeg", { uid: "cdn-victima" }));
+    const response = await call(pathOf(url), { method: "DELETE", headers: await authHeader({ uid: "cdn-atacante" }) });
+    expect(response.status).toBe(403);
+    expect(cdn.calls).toEqual([]);
+  });
+
+  it("si la purga falla, el borrado se completa igualmente (204)", async () => {
+    const uid = "cdn-purga-falla";
+    const url = await uploadedUrl(await upload("covers", JPEG, "image/jpeg", { uid }));
+    cdn.failing = true;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const response = await call(pathOf(url), { method: "DELETE", headers: await authHeader({ uid }) });
+    expect(response.status).toBe(204);
+    expect(await keysOf(uid)).toEqual([]);
+    expect(logged).toHaveBeenCalledTimes(1);
+    // El aviso no incluye el uid ni el nombre del archivo.
+    expect(String(logged.mock.calls[0]?.[0])).not.toContain(uid);
+  });
+});
+
+describe("almacén de imágenes no disponible", () => {
+  it("subir, leer y borrar responden 502 upstream_error sin detalles internos", async () => {
+    const uid = "almacen-caido";
+    const url = await uploadedUrl(await upload("covers", JPEG, "image/jpeg", { uid }));
+    media.failing = true;
+
+    const responses = [
+      await upload("covers", JPEG, "image/jpeg", { uid }),
+      await upload("avatar", JPEG, "image/jpeg", { uid }),
+      await call(pathOf(url)),
+      await call(pathOf(url), { method: "DELETE", headers: await authHeader({ uid }) }),
+      await call("/v1/media", { method: "DELETE", headers: await authHeader({ uid }) }),
+    ];
+    for (const response of responses) {
+      expect(response.status).toBe(502);
+      const text = await response.clone().text();
+      expect(text).not.toContain("simulado");
+      expect(await errorCode(response)).toBe("upstream_error");
+    }
+    // Sin borrado confirmado no se purga nada.
+    expect(cdn.calls).toEqual([]);
+
+    media.failing = false;
+    expect((await call(pathOf(url))).status).toBe(200);
   });
 });

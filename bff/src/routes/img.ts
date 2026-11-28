@@ -1,8 +1,9 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../env";
-import { cacheKeyRequest, edgeCacheMatch, edgeCachePut } from "../lib/cache";
+import { cacheKey, cacheMatch, cachePut } from "../lib/cache";
 import { badRequest, upstreamError } from "../lib/errors";
 import { discardBody, readCapped } from "../lib/http";
+import { IMG_FETCH_TIMEOUT_MS, IMG_TOTAL_BUDGET_MS } from "../lib/timeouts";
 
 /**
  * Proxy de portadas de Discogs para Flutter web (Discogs no envía cabeceras CORS).
@@ -19,7 +20,6 @@ export const IMG_ALLOWED_HOSTS: ReadonlySet<string> = new Set([
 
 export const IMG_MAX_BYTES = 5 * 1024 * 1024;
 const IMG_TTL_SECONDS = 86_400;
-const IMG_TIMEOUT_MS = 10_000;
 const MAX_URL_LENGTH = 2048;
 const MAX_REDIRECTS = 3;
 
@@ -43,17 +43,22 @@ export function parseImageTarget(raw: string | undefined): URL | null {
   return url;
 }
 
-/** Descarga la imagen revalidando el host en cada redirección. */
+/** Descarga la imagen revalidando el host en cada redirección, con un tope de tiempo total. */
 async function fetchAllowedImage(target: URL, userAgent: string): Promise<Response> {
+  const startedAt = Date.now();
   let current = target;
+
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const remaining = IMG_TOTAL_BUDGET_MS - (Date.now() - startedAt);
+    if (remaining <= 0) throw upstreamError("No se pudo descargar la imagen.");
+
     let response: Response;
     try {
       // Se pide siempre la URL ya normalizada (`href`), nunca el texto que envió el cliente.
       response = await fetch(current.href, {
         headers: { "User-Agent": userAgent, Accept: "image/*" },
         redirect: "manual",
-        signal: AbortSignal.timeout(IMG_TIMEOUT_MS),
+        signal: AbortSignal.timeout(Math.min(IMG_FETCH_TIMEOUT_MS, remaining)),
       });
     } catch {
       throw upstreamError("No se pudo descargar la imagen.");
@@ -84,8 +89,8 @@ img.get("/", async (c) => {
   const target = parseImageTarget(c.req.query("u"));
   if (target === null) throw badRequest(INVALID_URL);
 
-  const cacheKey = cacheKeyRequest(`/img?u=${encodeURIComponent(target.href)}`);
-  const cached = await edgeCacheMatch(cacheKey);
+  const entryKey = cacheKey(`/img?u=${encodeURIComponent(target.href)}`);
+  const cached = await cacheMatch(c, entryKey);
   if (cached !== undefined) return cached;
 
   const upstream = await fetchAllowedImage(target, c.env.USER_AGENT);
@@ -105,19 +110,21 @@ img.get("/", async (c) => {
   if (bytes === null) throw badRequest("La imagen supera el tamaño máximo permitido (5 MB).");
   if (bytes.byteLength === 0) throw badRequest(NOT_AN_IMAGE);
 
-  const response = new Response(bytes, {
-    status: 200,
-    headers: {
-      "Content-Type": contentType,
-      "Content-Length": String(bytes.byteLength),
-      "Cache-Control": `public, max-age=${IMG_TTL_SECONDS}`,
-      "Access-Control-Allow-Origin": "*",
-      "Cross-Origin-Resource-Policy": "cross-origin",
-      // Por si llegara un SVG: que el navegador no ejecute nada de su contenido.
-      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
-  edgeCachePut(c, cacheKey, response.clone());
-  return response;
+  const headers = {
+    "Content-Type": contentType,
+    "Content-Length": String(bytes.byteLength),
+    "Cache-Control": `public, max-age=${IMG_TTL_SECONDS}`,
+    // Para el CDN de Netlify: la respuesta se guarda en su caché compartida
+    // (`durable`), así las siguientes vistas no vuelven a ejecutar la función.
+    "Netlify-CDN-Cache-Control": `public, max-age=${IMG_TTL_SECONDS}, durable`,
+    // La clave de caché del CDN solo depende de `u`; otros parámetros no la fragmentan.
+    "Netlify-Vary": "query=u",
+    "Access-Control-Allow-Origin": "*",
+    "Cross-Origin-Resource-Policy": "cross-origin",
+    // Por si llegara un SVG: que el navegador no ejecute nada de su contenido.
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    "X-Content-Type-Options": "nosniff",
+  };
+  cachePut(c, entryKey, new Response(bytes, { status: 200, headers }));
+  return new Response(bytes, { status: 200, headers });
 });

@@ -176,3 +176,76 @@ describe("ALLOWED_ORIGINS", () => {
     expect(isOriginAllowed("http://localhost:3000", env)).toBe(true);
   });
 });
+
+describe("mismo origen (la web y el BFF comparten sitio en Netlify)", () => {
+  const SITE = "https://waxhub.example.netlify.app";
+  // Sin ALLOWED_ORIGINS: es el caso real del sitio desplegado.
+  const env = { ALLOWED_ORIGINS: "" };
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+
+  it("una subida desde la propia web (el navegador envía Origin en PUT/POST) se acepta", async () => {
+    const response = await call("/v1/media/covers", {
+      method: "POST",
+      headers: { ...(await authHeader({ uid: "web-mismo-origen" })), Origin: SITE, "Content-Type": "image/png" },
+      body: PNG,
+      base: SITE,
+      env,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe(SITE);
+  });
+
+  it("un borrado desde la propia web se acepta", async () => {
+    const response = await call("/v1/media", {
+      method: "DELETE",
+      headers: { ...(await authHeader({ uid: "web-mismo-origen-2" })), Origin: SITE },
+      base: SITE,
+      env,
+    });
+    expect(response.status).toBe(204);
+  });
+
+  it("vale para cualquier dominio del sitio (previews, dominio propio) sin configurar nada", async () => {
+    for (const site of ["https://deploy-preview-7--waxhub.example.netlify.app", "https://waxhub.example.com"]) {
+      const response = await call("/health", { headers: { Origin: site }, base: site, env });
+      expect(response.status, site).toBe(200);
+      expect(response.headers.get("Access-Control-Allow-Origin")).toBe(site);
+    }
+  });
+
+  it("otro sitio web sigue recibiendo 403 aunque la petición sea al sitio real", async () => {
+    for (const origin of ["https://evil.example", "https://waxhub.example.netlify.app.evil.example", "http://waxhub.example.netlify.app"]) {
+      const response = await call("/v1/media", {
+        method: "DELETE",
+        headers: { ...(await authHeader({ uid: "victima-cors" })), Origin: origin },
+        base: SITE,
+        env,
+      });
+      expect(response.status, origin).toBe(403);
+      expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull();
+    }
+  });
+
+  it("isOriginAllowed reconoce el mismo origen por la URL de la petición o por la cabecera Host", () => {
+    const config = { ALLOWED_ORIGINS: "" };
+    expect(isOriginAllowed(SITE, config, { url: `${SITE}/v1/media` })).toBe(true);
+    // Si la plataforma entregara una URL interna, la cabecera Host identifica el sitio.
+    expect(isOriginAllowed(SITE, config, { url: "http://interno:3000/v1/media", host: "waxhub.example.netlify.app" })).toBe(true);
+    expect(isOriginAllowed("https://evil.example", config, { url: `${SITE}/v1/media`, host: "waxhub.example.netlify.app" })).toBe(false);
+    // Solo https cuenta como mismo sitio a través de Host.
+    expect(isOriginAllowed("http://waxhub.example.netlify.app", config, { url: "http://interno:3000/", host: "waxhub.example.netlify.app" })).toBe(false);
+    expect(isOriginAllowed(SITE, config)).toBe(false);
+    expect(isOriginAllowed(SITE, config, { url: "no es una url", host: "" })).toBe(false);
+  });
+
+  it("sin ALLOWED_ORIGINS, los antiguos orígenes de Firebase Hosting ya no pasan", async () => {
+    const response = await call("/health", { headers: { Origin: WEB_APP }, base: SITE, env });
+    expect(response.status).toBe(403);
+  });
+
+  it("localhost sigue pudiendo llamar al BFF desplegado (flutter run -d chrome)", async () => {
+    const response = await call("/health", { headers: { Origin: "http://localhost:53999" }, base: SITE, env });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("http://localhost:53999");
+  });
+});

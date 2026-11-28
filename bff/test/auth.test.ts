@@ -165,7 +165,7 @@ describe("modo emulador (AUTH_EMULATOR)", () => {
     const response = await call(PROTECTED, {
       headers: { Authorization: `Bearer ${makeEmulatorToken()}` },
       env: emulatorOn,
-      base: "https://waxhub-bff.example.workers.dev",
+      base: "https://waxhub.example.netlify.app",
     });
     expect(response.status).toBe(401);
     expect(callsTo("api.discogs.com")).toHaveLength(0);

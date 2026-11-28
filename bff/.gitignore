@@ -2,14 +2,16 @@
 node_modules/
 
 # Secretos locales: NUNCA se suben al repositorio (es público)
-.dev.vars
-.dev.vars.*
-!.dev.vars.example
 .env
 .env.*
-
-# Estado local de wrangler / miniflare (KV y caché simulados)
+!.env.example
+# Restos de la etapa en Cloudflare (pueden contener claves reales)
+.dev.vars
+.dev.vars.*
 .wrangler/
+
+# Estado local de Netlify (`netlify dev`, Blobs simulados)
+.netlify/
 
 # Salidas de build y tests
 dist/

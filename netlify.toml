@@ -1,0 +1,28 @@
+# WaxHub en Netlify: la web de Flutter y el BFF (funciones) en el mismo sitio.
+#
+# La web se compila en local, porque la imagen de build de Netlify no trae
+# Flutter, y se sube ya construida junto con las funciones:
+#
+#   flutter build web --release
+#   npx netlify-cli deploy --prod
+#
+# Los secretos (DISCOGS_KEY, DISCOGS_SECRET) son variables de entorno del sitio
+# en Netlify; aquí no va ninguno.
+
+[build]
+  publish = "build/web"
+
+[functions]
+  directory = "bff/netlify/functions"
+  node_bundler = "esbuild"
+
+# `npx netlify-cli dev`: web y funciones juntas en http://localhost:8888
+[dev]
+  publish = "build/web"
+  port = 8888
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"

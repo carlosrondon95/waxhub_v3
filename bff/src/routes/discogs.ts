@@ -1,12 +1,13 @@
 import { Hono } from "hono";
-import type { AppEnv, Env } from "../env";
+import type { Config } from "../config";
+import type { AppEnv } from "../env";
 import { requireAuth } from "../lib/auth";
 import { cachedJson, jsonCacheable } from "../lib/cache";
 import { badRequest, notFound, rateLimited, upstreamError } from "../lib/errors";
 import { discardBody, forceHttps, isRecord, nonEmptyString } from "../lib/http";
+import { DISCOGS_TIMEOUT_MS } from "../lib/timeouts";
 
 const DISCOGS_BASE = "https://api.discogs.com";
-const DISCOGS_TIMEOUT_MS = 8000;
 /** Discogs limita por minuto: si no indica `Retry-After`, se espera una ventana completa. */
 const DEFAULT_RETRY_AFTER_SECONDS = 60;
 
@@ -62,7 +63,7 @@ function parseRetryAfter(header: string | null): number {
  * Los errores devuelven mensajes fijos: nunca el cuerpo de Discogs ni las claves.
  */
 async function discogsGet(
-  env: Env,
+  env: Config,
   path: string,
   params?: URLSearchParams,
   /** Si se indica, un 404 de Discogs se traduce a `not_found` con este mensaje. */

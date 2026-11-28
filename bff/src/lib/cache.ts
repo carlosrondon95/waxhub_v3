@@ -1,7 +1,8 @@
 import type { AppContext } from "../env";
 
 /**
- * Caché de borde con la Cache API (`caches.default`), gratis y sin bindings.
+ * Caché de respuestas ya calculadas, sobre la interfaz `ResponseCache`
+ * (en Netlify, la Cache API de las funciones).
  *
  * Las rutas JSON están protegidas con token, así que no se puede cachear la
  * respuesta HTTP tal cual: se guarda el resultado ya mapeado bajo una clave
@@ -11,25 +12,26 @@ import type { AppContext } from "../env";
  */
 const CACHE_ORIGIN = "https://edge-cache.waxhub.internal";
 
-export function cacheKeyRequest(key: string): Request {
-  return new Request(`${CACHE_ORIGIN}${key}`, { method: "GET" });
+/** URL sintética que identifica una entrada de caché. */
+export function cacheKey(key: string): string {
+  return `${CACHE_ORIGIN}${key}`;
 }
 
-export async function edgeCacheMatch(key: Request): Promise<Response | undefined> {
+export async function cacheMatch(c: AppContext, key: string): Promise<Response | undefined> {
   try {
-    return await caches.default.match(key);
+    return await c.env.CACHE.match(key);
   } catch {
     return undefined;
   }
 }
 
 /** Guarda en segundo plano (no retrasa la respuesta al cliente). */
-export function edgeCachePut(c: AppContext, key: Request, response: Response): void {
-  const write = caches.default.put(key, response).catch(() => undefined);
+export function cachePut(c: AppContext, key: string, response: Response): void {
+  const write = c.env.CACHE.put(key, response).catch(() => undefined);
   try {
     c.executionCtx.waitUntil(write);
   } catch {
-    // Sin ExecutionContext (no ocurre en Workers): la escritura sigue su curso.
+    // Sin `waitUntil` disponible: la escritura sigue su curso igualmente.
   }
 }
 
@@ -48,9 +50,9 @@ export async function cachedJson<T>(
   ttlSeconds: number,
   produce: () => Promise<T>,
 ): Promise<CachedValue<T>> {
-  const request = cacheKeyRequest(key);
+  const entry = cacheKey(key);
 
-  const cached = await edgeCacheMatch(request);
+  const cached = await cacheMatch(c, entry);
   if (cached !== undefined) {
     try {
       return { value: (await cached.json()) as T, hit: true };
@@ -60,17 +62,18 @@ export async function cachedJson<T>(
   }
 
   const value = await produce();
-  edgeCachePut(
-    c,
-    request,
-    new Response(JSON.stringify(value), {
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": `public, max-age=${ttlSeconds}`,
-      },
-    }),
-  );
+  cachePut(c, entry, jsonCacheEntry(value, ttlSeconds));
   return { value, hit: false };
+}
+
+/** Respuesta que se guarda en la caché: su `max-age` decide cuánto dura la entrada. */
+export function jsonCacheEntry(value: unknown, ttlSeconds: number): Response {
+  return new Response(JSON.stringify(value), {
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": `public, max-age=${ttlSeconds}`,
+    },
+  });
 }
 
 /** `STALE`: dato caducado que se sirve porque el servicio externo no responde. */
@@ -78,7 +81,7 @@ export type CacheState = "HIT" | "MISS" | "STALE";
 
 /**
  * Respuesta JSON 200 para el cliente. `private`: el navegador o la app pueden
- * reutilizarla, pero ningún proxy compartido (iría sin comprobar el token).
+ * reutilizarla, pero ningún proxy ni CDN (iría sin comprobar el token).
  * La cabecera `X-Cache` es solo informativa (útil al depurar).
  */
 export function jsonCacheable(body: unknown, ttlSeconds: number, state: CacheState | boolean): Response {
