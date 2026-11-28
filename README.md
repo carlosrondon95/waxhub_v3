@@ -127,7 +127,8 @@ flutter run -d chrome --dart-define-from-file=config/dev.json
 ```
 
 `config/dev.json` sets `USE_EMULATORS=true` and `BFF_URL`. On the Android
-emulator the app reaches the host machine at `10.0.2.2` automatically.
+emulator the app reaches the host machine at `10.0.2.2` automatically. The
+Android app requires Android 7.0 (API 24) or later.
 
 ### Tests
 
