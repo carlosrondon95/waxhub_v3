@@ -169,8 +169,9 @@ class AppRouter {
     switch (status) {
       case AuthStatus.unknown:
         // Mientras Firebase restaura la sesión se muestra la bienvenida,
-        // recordando el destino para volver a él.
-        if (path == '/') return null;
+        // recordando el destino para volver a él. Las pantallas públicas
+        // (acceso y registro) se pueden pintar ya.
+        if (isPublic) return null;
         return Uri(path: '/', queryParameters: {'from': '${state.uri}'})
             .toString();
       case AuthStatus.signedOut:

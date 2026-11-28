@@ -58,7 +58,8 @@ class _ChangeNameSectionState extends State<ChangeNameSection> {
       );
     } on NameTakenException {
       if (mounted) showSnack(context, 'Ese nombre ya está en uso.', error: true);
-    } on Exception {
+    } on Exception catch (e) {
+      debugPrint('Error al cambiar el nombre: $e');
       if (mounted) {
         showSnack(context, 'No se pudo cambiar el nombre.', error: true);
       }

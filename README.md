@@ -119,7 +119,7 @@ cp .dev.vars.example .dev.vars   # add your Discogs key and secret
 npm run dev:emulator
 
 # 2. Firebase emulators: Auth (9099), Firestore (8080), UI (4000)
-firebase emulators:start --only auth,firestore --project demo-waxhub
+firebase emulators:start --only auth,firestore --project waxhub95
 
 # 3. The app, pointed at the emulators and the local BFF
 flutter pub get

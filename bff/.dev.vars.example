@@ -1,0 +1,6 @@
+# Copia este archivo como `.dev.vars` (está en .gitignore) y pon tus valores reales.
+# `.dev.vars` solo lo lee `wrangler dev` en local; nunca se despliega ni se sube a git.
+#
+# Credenciales de la API de Discogs (https://www.discogs.com/settings/developers).
+DISCOGS_KEY=pon_aqui_tu_consumer_key
+DISCOGS_SECRET=pon_aqui_tu_consumer_secret

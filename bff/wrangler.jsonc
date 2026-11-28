@@ -1,0 +1,36 @@
+// Configuración del Worker. Este archivo se sube a git: aquí NO va ningún secreto.
+// Los secretos (DISCOGS_KEY, DISCOGS_SECRET) viven en `.dev.vars` en local y en
+// `wrangler secret put` en producción.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "waxhub-bff",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+
+  // Variables públicas (no sensibles).
+  "vars": {
+    "FIREBASE_PROJECT_ID": "waxhub95",
+    // Lista separada por comas. Cualquier http://localhost:<puerto> se acepta siempre.
+    "ALLOWED_ORIGINS": "https://waxhub95.web.app,https://waxhub95.firebaseapp.com",
+    "USER_AGENT": "WaxHub/2.0"
+    // AUTH_EMULATOR no se declara aquí a propósito: solo para desarrollo local
+    // (`npm run dev:emulator`). No lo actives nunca en producción.
+  },
+
+  // Secretos obligatorios: `wrangler deploy` falla si no están configurados.
+  "secrets": {
+    "required": ["DISCOGS_KEY", "DISCOGS_SECRET"]
+  },
+
+  // KV para avatares y portadas manuales. Sin `id`: en local wrangler crea un
+  // almacén simulado; al desplegar, wrangler crea el namespace y escribe aquí su id.
+  "kv_namespaces": [
+    {
+      "binding": "MEDIA"
+    }
+  ],
+
+  "observability": {
+    "enabled": true
+  }
+}

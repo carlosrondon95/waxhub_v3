@@ -1,0 +1,20 @@
+# Dependencias
+node_modules/
+
+# Secretos locales: NUNCA se suben al repositorio (es público)
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+
+# Estado local de wrangler / miniflare (KV y caché simulados)
+.wrangler/
+
+# Salidas de build y tests
+dist/
+coverage/
+*.tsbuildinfo
+
+# Logs
+*.log
