@@ -1,138 +1,208 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../providers/summary_provider.dart';
 
+import '/models/collection_stats.dart';
+import '/providers/collection_provider.dart';
+import '/widgets/common/empty_state.dart';
+
+/// Informe de uso: estadísticas calculadas sobre la colección ya cargada.
 class InformeUsoScreen extends StatefulWidget {
-  const InformeUsoScreen({Key? key}) : super(key: key);
+  const InformeUsoScreen({super.key});
 
   @override
   State<InformeUsoScreen> createState() => _InformeUsoScreenState();
 }
 
 class _InformeUsoScreenState extends State<InformeUsoScreen> {
-  final List<Map<String, dynamic>> _options = [
-    {'label': '7 días', 'days': 7},
-    {'label': '30 días', 'days': 30},
-    {'label': '1 año', 'days': 365},
+  /// Días del periodo; `null` es "siempre".
+  static const _periods = <(String, int?)>[
+    ('7 días', 7),
+    ('30 días', 30),
+    ('1 año', 365),
+    ('Siempre', null),
   ];
-  int _selectedDays = 7;
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadSummary();
-    });
-  }
-
-  Future<void> _loadSummary() async {
-    await context.read<SummaryProvider>().loadSummary(_selectedDays);
-  }
+  int? _days = 30;
 
   @override
   Widget build(BuildContext context) {
-    final summaryProv = context.watch<SummaryProvider>();
-    final primaryColor = Theme.of(context).colorScheme.primary;
-    final textTheme = Theme.of(context).textTheme;
+    final collection = context.watch<CollectionProvider>();
+    final theme = Theme.of(context);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Informe de uso')),
-      body: Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 450),
-          margin: const EdgeInsets.symmetric(vertical: 40),
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: Theme.of(context).cardColor,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black12,
-                blurRadius: 12,
-                offset: const Offset(0, 6),
+    final Widget body;
+    if (collection.isLoading) {
+      body = const Center(child: CircularProgressIndicator());
+    } else if (collection.allRecords.isEmpty) {
+      body = const EmptyState(
+        icon: Icons.insert_chart_outlined,
+        title: 'Aún no hay datos',
+        message: 'Añade discos a tu colección para ver tus estadísticas.',
+      );
+    } else {
+      final stats = collection.stats(days: _days);
+      final period = _days == null ? 'en total' : 'en el periodo';
+
+      body = Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SegmentedButton<int?>(
+                  showSelectedIcon: false,
+                  segments: [
+                    for (final (label, days) in _periods)
+                      ButtonSegment(value: days, label: Text(label)),
+                  ],
+                  selected: {_days},
+                  onSelectionChanged: (s) => setState(() => _days = s.first),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  _Metric(
+                    icon: Icons.album_outlined,
+                    value: stats.total,
+                    label: 'Discos',
+                  ),
+                  _Metric(
+                    icon: Icons.person_outline,
+                    value: stats.artists,
+                    label: 'Artistas',
+                  ),
+                  _Metric(
+                    icon: Icons.favorite_border,
+                    value: stats.favorites,
+                    label: 'Favoritos',
+                  ),
+                  _Metric(
+                    icon: Icons.bookmark_border,
+                    value: stats.wishlist,
+                    label: 'Deseados',
+                  ),
+                  _Metric(
+                    icon: Icons.add_circle_outline,
+                    value: stats.addedInPeriod,
+                    label: 'Añadidos $period',
+                  ),
+                  _Metric(
+                    icon: Icons.star_border,
+                    value: stats.favoritedInPeriod,
+                    label: 'Favoritos $period',
+                  ),
+                ],
+              ),
+              _Ranking(title: 'Artistas más presentes', entries: stats.topArtists),
+              _Ranking(title: 'Géneros', entries: stats.topGenres),
+              _Ranking(title: 'Décadas', entries: stats.decades),
+              const SizedBox(height: 12),
+              Text(
+                'Los discos deseados no cuentan en las estadísticas.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall,
               ),
             ],
           ),
+        ),
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Informe de uso')),
+      body: SafeArea(child: body),
+    );
+  }
+}
+
+class _Metric extends StatelessWidget {
+  const _Metric({required this.icon, required this.value, required this.label});
+
+  final IconData icon;
+  final int value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: 170,
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: theme.colorScheme.primary),
+              const SizedBox(height: 8),
+              Text('$value', style: theme.textTheme.headlineMedium),
+              Text(label, style: theme.textTheme.bodySmall),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Lista con barras proporcionales. No se pinta si no hay datos.
+class _Ranking extends StatelessWidget {
+  const _Ranking({required this.title, required this.entries});
+
+  final String title;
+  final List<CountEntry> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    if (entries.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final max = entries.map((e) => e.count).reduce((a, b) => a > b ? a : b);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Selector de periodo
-              ListTile(
-                leading: Icon(Icons.date_range, color: primaryColor),
-                title: const Text('Periodo'),
-                trailing: DropdownButton<int>(
-                  value: _selectedDays,
-                  items:
-                      _options.map((opt) {
-                        return DropdownMenuItem<int>(
-                          value: opt['days'] as int,
-                          child: Text(opt['label'] as String),
-                        );
-                      }).toList(),
-                  onChanged: (days) {
-                    if (days == null || days == _selectedDays) return;
-                    setState(() => _selectedDays = days);
-                    _loadSummary();
-                  },
-                ),
-              ),
-              const SizedBox(height: 24),
-              if (summaryProv.isLoading)
-                const Center(child: CircularProgressIndicator())
-              else ...[
-                // Texto "Últimos ... días" más grande
-                Center(
-                  child: Text(
-                    'Últimos $_selectedDays días',
-                    style: textTheme.titleLarge,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+              Text(title, style: theme.textTheme.titleMedium),
+              const SizedBox(height: 8),
+              for (final e in entries)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              e.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Text('${e.count}', style: theme.textTheme.bodySmall),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: e.count / max,
+                          minHeight: 6,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 24),
-                // Métricas
-                Row(
-                  children: [
-                    Icon(Icons.library_music, color: primaryColor, size: 28),
-                    const SizedBox(width: 12),
-                    Text(
-                      'Añadidos: ${summaryProv.addedCount}',
-                      style: textTheme.bodyLarge,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Icon(Icons.star, color: primaryColor, size: 28),
-                    const SizedBox(width: 12),
-                    Text(
-                      'Favoritos: ${summaryProv.favoritedCount}',
-                      style: textTheme.bodyLarge,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 32),
-                // Botón actualizar más pequeño
-                Center(
-                  child: ElevatedButton.icon(
-                    icon: const Icon(Icons.refresh, size: 16),
-                    label: const Text('Actualizar'),
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
-                      ),
-                      minimumSize: const Size(80, 32),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    onPressed: _loadSummary,
-                  ),
-                ),
-              ],
             ],
           ),
         ),

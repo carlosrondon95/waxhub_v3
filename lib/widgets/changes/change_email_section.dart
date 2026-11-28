@@ -1,70 +1,62 @@
-// lib/widgets/change_email_section.dart
-
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '/core/auth_errors.dart';
+import '/core/feedback.dart';
+import '/core/validators.dart';
 import '/services/user_service.dart';
+import '/widgets/fields/input_form_field.dart';
+import '/widgets/fields/password_field.dart';
 
+/// Cambio de correo. El cambio se aplica cuando el usuario abre el enlace de
+/// confirmación que llega a la dirección nueva.
 class ChangeEmailSection extends StatefulWidget {
-  final String initialEmail;
+  const ChangeEmailSection({super.key, required this.currentEmail});
 
-  const ChangeEmailSection({Key? key, required this.initialEmail})
-    : super(key: key);
+  final String currentEmail;
 
   @override
   State<ChangeEmailSection> createState() => _ChangeEmailSectionState();
 }
 
 class _ChangeEmailSectionState extends State<ChangeEmailSection> {
+  final _formKey = GlobalKey<FormState>();
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
-  final _formKey = GlobalKey<FormState>();
   bool _saving = false;
-  String? _error;
 
   @override
-  void initState() {
-    super.initState();
-    _emailCtrl.text = widget.initialEmail;
+  void dispose() {
+    _emailCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-
+    final users = context.read<UserService>();
     final newEmail = _emailCtrl.text.trim();
-    final password = _passCtrl.text;
 
-    if (newEmail != widget.initialEmail) {
-      final available = await UserService().isEmailAvailable(newEmail);
-      if (!available) {
-        setState(() => _error = 'Ese email ya está registrado.');
-        return;
-      }
-    }
-
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-
+    setState(() => _saving = true);
     try {
-      await UserService().updateEmail(password, newEmail);
-      await showDialog(
-        context: context,
-        builder:
-            (_) => AlertDialog(
-              title: const Text('¡Email actualizado!'),
-              content: const Text(
-                'Se ha enviado un correo de verificación a tu nueva dirección.',
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('OK'),
-                ),
-              ],
-            ),
+      await users.updateEmail(_passCtrl.text, newEmail);
+      if (!mounted) return;
+      _emailCtrl.clear();
+      _passCtrl.clear();
+      await showMessageDialog(
+        context,
+        'Te hemos enviado un enlace a $newEmail. Ábrelo para confirmar el '
+        'cambio; hasta entonces seguirás entrando con tu correo actual.',
+        title: 'Revisa tu correo',
+        success: true,
       );
-    } catch (e) {
-      setState(() => _error = 'Error: $e');
+    } on FirebaseAuthException catch (e) {
+      if (mounted) showSnack(context, authErrorMessage(e.code), error: true);
+    } on Exception {
+      if (mounted) {
+        showSnack(context, 'No se pudo cambiar el correo.', error: true);
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -74,62 +66,49 @@ class _ChangeEmailSectionState extends State<ChangeEmailSection> {
   Widget build(BuildContext context) {
     final headerStyle = Theme.of(
       context,
-    ).textTheme.titleSmall!.copyWith(fontWeight: FontWeight.w600);
+    ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('Cambiar email', style: headerStyle),
-        const SizedBox(height: 6),
-        Form(
-          key: _formKey,
-          child: Column(
-            children: [
-              TextFormField(
-                controller: _emailCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Nuevo email',
-                  prefixIcon: Icon(Icons.email_outlined),
-                ),
-                validator: (v) {
-                  if (v == null || v.trim().isEmpty) return 'Campo requerido';
-                  final emailRegex = RegExp(r'^[^@]+@[^@]+\.[^@]+');
-                  if (!emailRegex.hasMatch(v.trim())) return 'Email inválido';
-                  return null;
-                },
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _passCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Contraseña actual',
-                  prefixIcon: Icon(Icons.lock_outline),
-                ),
-                obscureText: true,
-                validator:
-                    (v) => (v == null || v.isEmpty) ? 'Campo requerido' : null,
-              ),
-            ],
+    return Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Cambiar correo', style: headerStyle),
+          const SizedBox(height: 8),
+          InputFormField(
+            label: 'Nuevo correo',
+            icon: Icons.email_outlined,
+            controller: _emailCtrl,
+            keyboardType: TextInputType.emailAddress,
+            validator: (v) {
+              final error = Validators.email(v);
+              if (error != null) return error;
+              return v!.trim().toLowerCase() ==
+                      widget.currentEmail.toLowerCase()
+                  ? 'Ese ya es tu correo'
+                  : null;
+            },
           ),
-        ),
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(_error!, style: const TextStyle(color: Colors.red)),
+          const SizedBox(height: 12),
+          PasswordField(
+            controller: _passCtrl,
+            label: 'Contraseña actual',
+            validator: Validators.required,
           ),
-        const SizedBox(height: 8),
-        ElevatedButton(
-          onPressed: _saving ? null : _save,
-          child:
-              _saving
-                  ? const SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                  : const Text('Guardar email'),
-        ),
-      ],
+          const SizedBox(height: 8),
+          ElevatedButton(
+            onPressed: _saving ? null : _save,
+            child:
+                _saving
+                    ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                    : const Text('Cambiar correo'),
+          ),
+        ],
+      ),
     );
   }
 }

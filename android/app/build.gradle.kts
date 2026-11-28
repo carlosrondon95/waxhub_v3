@@ -1,7 +1,3 @@
-// android/app/build.gradle.kts
-
-import org.gradle.api.JavaVersion
-
 plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
@@ -15,18 +11,17 @@ plugins {
 android {
     namespace = "com.example.waxhub_v3"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = "27.0.12077973"
+    ndkVersion = flutter.ndkVersion
 
     compileOptions {
-        // Java 1.8 para compatibilidad con desugaring
-        sourceCompatibility = JavaVersion.VERSION_1_8
-        targetCompatibility = JavaVersion.VERSION_1_8
-        // Habilita el desugaring de librerías core (Java 8+ APIs)
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+        // flutter_local_notifications necesita las APIs de Java 8+ "desugared".
         isCoreLibraryDesugaringEnabled = true
     }
 
     kotlinOptions {
-        jvmTarget = "1.8"
+        jvmTarget = JavaVersion.VERSION_11.toString()
     }
 
     defaultConfig {
@@ -39,13 +34,14 @@ android {
 
     buildTypes {
         getByName("release") {
+            // Firma de depuración: suficiente para probar con `flutter run --release`.
+            // Para publicar hay que configurar una clave propia.
             signingConfig = signingConfigs.getByName("debug")
         }
     }
 }
 
 dependencies {
-    // Desugaring para Java 8+ APIs (versión mínima recomendada)
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 

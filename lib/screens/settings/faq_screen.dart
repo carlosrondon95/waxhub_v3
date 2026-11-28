@@ -1,229 +1,213 @@
-// lib/screens/settings/faq_screen.dart
-
 import 'package:flutter/material.dart';
 
+class _Faq {
+  const _Faq(this.question, this.answer);
+  final String question;
+  final String answer;
+}
+
+class _Section {
+  const _Section(this.title, this.items);
+  final String title;
+  final List<_Faq> items;
+}
+
+/// Preguntas frecuentes. Cada respuesta describe lo que la app hace de verdad:
+/// si cambia una pantalla, hay que revisar su texto aquí.
 class FaqScreen extends StatelessWidget {
-  const FaqScreen({Key? key}) : super(key: key);
+  const FaqScreen({super.key});
 
   static const _sections = [
-    {
-      'title': 'Colección de discos',
-      'items': [
-        {
-          'q': '¿Cómo añado un nuevo disco?',
-          'a':
-              'En Colección, pulsa “+ Nuevo Disco”, completa los campos y toca Guardar.',
-        },
-        {
-          'q': '¿Cómo edito o elimino un disco?',
-          'a':
-              'Toca el disco para abrir su ficha. Usa el icono de lápiz para editar y el menú ⋮ para eliminar.',
-        },
-        {
-          'q': '¿Cómo filtro y ordeno mis discos?',
-          'a':
-              'Filtra con la búsqueda por título, artista o género, y ordena o muestra solo favoritos desde los filtros.',
-        },
-        {
-          'q': '¿Cómo marco un disco como favorito?',
-          'a': 'Toca el corazón junto al disco en la lista o en su ficha.',
-        },
-        {
-          'q': '¿Puedo cambiar la vista?',
-          'a':
-              'Toca el icono de vista arriba en Colección para alternar entre lista y cuadrícula.',
-        },
-      ],
-    },
-    {
-      'title': 'Modo sin conexión',
-      'items': [
-        {
-          'q': '¿Qué pasa si no tengo internet?',
-          'a':
-              'La app funciona con los datos ya cargados y se sincroniza al reconectar.',
-        },
-      ],
-    },
-    {
-      'title': 'Tiendas de vinilo',
-      'items': [
-        {
-          'q': '¿Cómo veo tiendas cercanas?',
-          'a':
-              'Abre el menú y selecciona Mapa de tiendas para ver marcadores y lista de locales.',
-        },
-        {
-          'q': '¿Cómo ajusto el radio y el tipo de mapa?',
-          'a':
-              'En Ajustes → Ajustes de mapa ajusta el radio (1–50 km) y elige Normal o Satélite.',
-        },
-        {
-          'q': '¿Cómo refresco la lista de tiendas?',
-          'a':
-              'Arrastra hacia abajo en la lista para actualizar los resultados.',
-        },
-        {
-          'q': '¿Cómo veo datos de una tienda?',
-          'a': 'Toca su marcador o su nombre para ver nombre y dirección.',
-        },
-        {
-          'q': '¿Y si deniego ubicación?',
-          'a':
-              'Verás “Permiso denegado”. Ve a los ajustes del teléfono y habilita ubicación.',
-        },
-      ],
-    },
-    {
-      'title': 'Notificaciones y apariencia',
-      'items': [
-        {
-          'q': '¿Cómo activo o desactivo notificaciones?',
-          'a':
-              'En Ajustes → Notificaciones usa el interruptor para encender o apagar.',
-        },
-        {
-          'q': '¿Cómo funcionan las notificaciones?',
-          'a':
-              'Recibes aviso al entrar en el radio configurado alrededor de una tienda.',
-        },
-        {
-          'q': '¿Cómo cambio el tema?',
-          'a': 'En Ajustes → Tema y apariencia elige Claro, Oscuro o Sistema.',
-        },
-        /*{
-          'q': '¿Puedo cambiar de idioma?',
-          'a': 'En Ajustes → Idioma selecciona tu preferencia.',
-        },*/
-      ],
-    },
-    {
-      'title': 'Informe de uso',
-      'items': [
-        {
-          'q': '¿Cómo consulto mi informe?',
-          'a':
-              'En Ajustes → Informe de uso elige un periodo para ver tus estadísticas.',
-        },
-        {
-          'q': '¿Qué incluye el informe?',
-          'a':
-              'Número de discos añadidos, artistas frecuentes, búsquedas y tiendas visitadas.',
-        },
-      ],
-    },
-    /*{
-      'title': 'Ayuda y soporte',
-      'items': [
-        {
-          'q': '¿Dónde envío dudas o problemas?',
-          'a':
-              'Ve a Ajustes → Ayuda y soporte, escribe tu mensaje y toca Enviar.',
-        },
-      ],
-    },*/
-    {
-      'title': 'Cuenta',
-      'items': [
-        {
-          'q': '¿Cómo recupero mi contraseña?',
-          'a':
-              'Toca “¿Olvidaste la contraseña?” en la pantalla de inicio de sesión.',
-        },
-        {
-          'q': '¿Cómo cierro sesión?',
-          'a': 'En Ajustes, al final, toca Cerrar sesión.',
-        },
-        {
-          'q': '¿Dónde veo la versión y detalles?',
-          'a': 'En Ajustes → Acerca de encontrarás la versión y enlaces.',
-        },
-      ],
-    },
+    _Section('Colección de discos', [
+      _Faq(
+        '¿Cómo añado un disco?',
+        'Pulsa "Añadir disco" en el inicio o en tu colección. Escribe el '
+            'artista, elígelo de la lista y busca el título: la ficha se '
+            'rellena sola con los datos de Discogs. Si tu disco no aparece, '
+            'completa los campos a mano.',
+      ),
+      _Faq(
+        '¿Cómo edito o elimino un disco?',
+        'Abre el menú ⋮ del disco, en la lista o en su ficha, y elige Editar '
+            'o Eliminar. Tras eliminar tienes unos segundos para pulsar '
+            '"Deshacer".',
+      ),
+      _Faq(
+        '¿Cómo busco, filtro y ordeno?',
+        'El buscador encuentra por título, artista, género, sello, año o '
+            'estilo. Debajo puedes ver solo favoritos, cambiar el orden '
+            '(título, artista, año o fecha en que lo añadiste) e invertirlo '
+            'con la flecha.',
+      ),
+      _Faq(
+        '¿Puedo cambiar la vista?',
+        'Sí. El icono de vista alterna entre lista, cuadrícula y carrusel, y '
+            'la app recuerda la que elijas.',
+      ),
+      _Faq(
+        '¿Cómo marco un favorito?',
+        'Toca el corazón junto al disco en la lista o el botón flotante de '
+            'su ficha.',
+      ),
+      _Faq(
+        '¿Qué es "Deseados"?',
+        'Una lista aparte para los discos que quieres conseguir. Al '
+            'guardarlos elige "Lo quiero"; cuando lo tengas, abre su menú y '
+            'pulsa "Ya lo tengo".',
+      ),
+      _Faq(
+        '¿Dónde veo el tracklist?',
+        'En la ficha del disco, si viene de Discogs. En discos antiguos, '
+            'entra en Editar y pulsa "Actualizar desde Discogs".',
+      ),
+    ]),
+    _Section('Listas', [
+      _Faq(
+        '¿Cómo creo una lista?',
+        'En Colección pulsa "Crear listas" o "Gestionar", o entra en '
+            'Ajustes → Mis listas.',
+      ),
+      _Faq(
+        '¿Cómo añado discos a una lista?',
+        'Abre el menú ⋮ del disco, elige "Listas" y marca las que quieras. '
+            'Un disco puede estar en varias.',
+      ),
+      _Faq(
+        '¿Qué pasa si borro una lista?',
+        'Solo desaparece la lista: los discos siguen en tu colección.',
+      ),
+    ]),
+    _Section('Tiendas de discos', [
+      _Faq(
+        '¿Cómo veo tiendas cercanas?',
+        'Pulsa "Tiendas cercanas" en el inicio. Verás un mapa con las '
+            'tiendas de música de la zona y una lista ordenada por distancia.',
+      ),
+      _Faq(
+        '¿Cómo busco en otra zona?',
+        'Mueve el mapa y pulsa "Buscar en esta zona". El botón de mira '
+            'vuelve a tu ubicación.',
+      ),
+      _Faq(
+        '¿Cómo actualizo la lista de tiendas?',
+        'Desliza la lista hacia abajo o pulsa el icono de actualizar.',
+      ),
+      _Faq(
+        '¿Cómo veo los datos de una tienda?',
+        'Toca su marcador o su nombre: verás la dirección, el horario y el '
+            'contacto si están disponibles, y el botón "Cómo llegar".',
+      ),
+      _Faq(
+        '¿Cómo cambio el radio o el estilo del mapa?',
+        'En Ajustes → Ajustes de mapa elige el radio (1–50 km) y el estilo '
+            'claro, oscuro o automático.',
+      ),
+      _Faq(
+        '¿Y si deniego la ubicación?',
+        'El mapa sigue funcionando: muévelo y busca en la zona que quieras. '
+            'Para usar tu posición, activa el permiso en los ajustes del '
+            'dispositivo.',
+      ),
+      _Faq(
+        '¿De dónde salen las tiendas?',
+        'De OpenStreetMap, un mapa colaborativo. Si falta una tienda, '
+            'cualquiera puede añadirla en openstreetmap.org.',
+      ),
+    ]),
+    _Section('Notificaciones y apariencia', [
+      _Faq(
+        '¿Qué notificaciones envía la app?',
+        'Solo una, opcional: al abrir el mapa te avisa si hay una tienda a '
+            'menos de 1 km. Actívala en Ajustes → Notificaciones. Solo en la '
+            'app móvil.',
+      ),
+      _Faq(
+        '¿Cómo cambio el tema?',
+        'En Ajustes → Tema y apariencia elige Claro, Oscuro o Automático.',
+      ),
+    ]),
+    _Section('Informe de uso', [
+      _Faq(
+        '¿Qué incluye el informe?',
+        'El tamaño de tu colección, cuántos discos has añadido y marcado '
+            'como favoritos en el periodo que elijas, y tus artistas, '
+            'géneros y décadas más presentes.',
+      ),
+    ]),
+    _Section('Sin conexión', [
+      _Faq(
+        '¿Qué pasa si no tengo internet?',
+        'Puedes consultar tu colección y editarla: los cambios se guardan en '
+            'el dispositivo y se sincronizan al reconectar. La búsqueda en '
+            'Discogs, el mapa y la subida de imágenes sí necesitan conexión.',
+      ),
+    ]),
+    _Section('Cuenta', [
+      _Faq(
+        '¿Cómo recupero mi contraseña?',
+        'Pulsa "¿Olvidaste tu contraseña?" en la pantalla de acceso y sigue '
+            'el enlace que recibirás por correo.',
+      ),
+      _Faq(
+        '¿Cuántas veces puedo cambiar mi nombre?',
+        'Dos. Cada nombre de usuario es único.',
+      ),
+      _Faq(
+        '¿Cómo elimino mi cuenta?',
+        'En Ajustes → Información de la cuenta. Se borran tu perfil, tus '
+            'discos, tus listas y tus imágenes, y no se puede deshacer.',
+      ),
+      _Faq('¿Cómo cierro sesión?', 'En Ajustes, al final de la lista.'),
+    ]),
   ];
 
   @override
   Widget build(BuildContext context) {
-    const maxWidth = 450.0;
-    final bgColor = Theme.of(context).cardColor;
-    final shColor = Theme.of(context).shadowColor.withOpacity(0.1);
+    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Preguntas frecuentes')),
-      body: Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: maxWidth),
-          margin: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: shColor,
-                blurRadius: 12,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: ListView.builder(
-            itemCount: _sections.length,
-            itemBuilder: (context, sIdx) {
-              final section = _sections[sIdx];
-              final items = section['items'] as List<Map<String, String>>;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                for (final section in _sections) ...[
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
                     child: Text(
-                      section['title'] as String,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
+                      section.title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
-                  ...items.map(
-                    (faq) => Card(
-                      margin: const EdgeInsets.symmetric(vertical: 6),
+                  for (final faq in section.items)
+                    Card(
+                      margin: const EdgeInsets.symmetric(vertical: 4),
+                      clipBehavior: Clip.antiAlias,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: ExpansionTile(
-                        leading: const Icon(Icons.help_outline),
-                        title: Text(
-                          faq['q']!,
-                          style: Theme.of(context).textTheme.titleMedium,
+                        shape: const Border(),
+                        title: Text(faq.question),
+                        childrenPadding: const EdgeInsets.fromLTRB(
+                          16,
+                          0,
+                          16,
+                          16,
                         ),
-                        tilePadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        childrenPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Icon(Icons.text_snippet, size: 20),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  faq['a']!,
-                                  style: Theme.of(context).textTheme.bodyMedium,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                        expandedAlignment: Alignment.centerLeft,
+                        children: [Text(faq.answer)],
                       ),
                     ),
-                  ),
                 ],
-              );
-            },
+              ],
+            ),
           ),
         ),
       ),

@@ -1,25 +1,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 🌍 Permisos de ubicación -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Ubicación: solo para buscar tiendas cercanas en el mapa -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
+    <!-- Aviso opcional de tiendas cercanas (Android 13+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
-        android:label="waxhub_v3"
+        android:label="WaxHub"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
-
-        <!-- 🔑 Clave ÚNICA del Maps SDK for Android -->
-        <meta-data
-            android:name="com.google.android.geo.API_KEY"
-            android:value="AIzaSyBpmV9gSDHG472GUmxC0e0JbMO4jjPQJGA" />
-
-        <!-- (Opcional - soluciona errores de red en targetSdk 34) -->
-        <!--
-        <uses-library
-            android:name="org.apache.http.legacy"
-            android:required="false" />
-        -->
 
         <activity
             android:name=".MainActivity"
@@ -50,11 +43,23 @@
 
     </application>
 
-    <!-- Visibilidad de paquetes (ProcessText plugin) -->
+    <!-- Visibilidad de paquetes: enlaces externos, mapas y teléfono -->
     <queries>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />
             <data android:mimeType="text/plain" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="tel" />
         </intent>
     </queries>
 

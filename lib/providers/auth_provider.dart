@@ -1,171 +1,209 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../core/auth_errors.dart';
+import '../services/google_auth.dart';
+import '../services/user_service.dart';
+
+enum AuthStatus {
+  /// Firebase aún no ha dicho si hay sesión (arranque).
+  unknown,
+  signedOut,
+
+  /// Sesión iniciada pero con el correo sin verificar.
+  unverified,
+  signedIn,
+}
+
+/// Estado de la sesión. El router se redibuja con cada cambio.
 class AuthProvider extends ChangeNotifier {
-  final FirebaseAuth _auth = FirebaseAuth.instance;
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  AuthProvider({FirebaseAuth? auth, UserService? users})
+    : _auth = auth ?? FirebaseAuth.instance,
+      _users = users ?? UserService() {
+    _sub = _auth.userChanges().listen(_onUser);
+  }
 
+  final FirebaseAuth _auth;
+  final UserService _users;
+  late final StreamSubscription<User?> _sub;
+
+  AuthStatus _status = AuthStatus.unknown;
   bool _isLoading = false;
+
+  /// Mientras dura un alta o un acceso no se publica el cambio de sesión,
+  /// para que el router no navegue antes de terminar de preparar el perfil.
+  bool _holdStatus = false;
+
+  AuthStatus get status => _status;
   bool get isLoading => _isLoading;
-
   User? get currentUser => _auth.currentUser;
-  bool get isAuthenticated => currentUser != null;
+  bool get isAuthenticated => _status == AuthStatus.signedIn;
 
-  /* ───────────── Helpers en Firestore ───────────── */
-
-  Future<bool> usernameExists(String name) async {
-    final snap = await _firestore
-        .collection('usuarios')
-        .where('nombre', isEqualTo: name.trim())
-        .limit(1)
-        .get();
-    return snap.docs.isNotEmpty;
+  static AuthStatus _statusOf(User? user) {
+    if (user == null) return AuthStatus.signedOut;
+    return user.emailVerified ? AuthStatus.signedIn : AuthStatus.unverified;
   }
 
-  Future<bool> emailExists(String email) async {
-    final snap = await _firestore
-        .collection('usuarios')
-        .where('email', isEqualTo: email.trim())
-        .limit(1)
-        .get();
-    return snap.docs.isNotEmpty;
+  void _onUser(User? user) {
+    if (_holdStatus) return;
+    _status = _statusOf(user);
+    notifyListeners();
   }
 
-  /* ───────────── Login con e-mail ───────────── */
-
-  Future<String?> signIn(String email, String password) async {
+  /// Ejecuta una operación de acceso mostrando carga y traduciendo errores.
+  Future<String?> _run(Future<String?> Function() action) async {
     _isLoading = true;
+    _holdStatus = true;
     notifyListeners();
     try {
-      final cred = await _auth.signInWithEmailAndPassword(
-        email: email.trim(),
-        password: password.trim(),
+      return await action();
+    } on FirebaseAuthException catch (e) {
+      return authErrorMessage(e.code);
+    } on GoogleSignInException catch (e) {
+      return e.code == GoogleSignInExceptionCode.canceled
+          ? 'Inicio de sesión cancelado.'
+          : 'No se pudo iniciar sesión con Google.';
+    } on NameTakenException {
+      return 'Ese nombre ya está en uso.';
+    } on Exception catch (e) {
+      debugPrint('Auth: $e');
+      return 'Ha ocurrido un error. Inténtalo de nuevo.';
+    } finally {
+      _isLoading = false;
+      _holdStatus = false;
+      _status = _statusOf(_auth.currentUser);
+      notifyListeners();
+    }
+  }
+
+  /// Completa el perfil tras entrar; un fallo aquí no debe impedir el acceso.
+  Future<void> _ensureProfile() async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+    try {
+      await _users.ensureProfile(user);
+    } on Exception catch (e) {
+      debugPrint('No se pudo preparar el perfil: $e');
+    }
+  }
+
+  /* ───────────── Acceso con e-mail ───────────── */
+
+  /// [remember] solo aplica en web: decide si la sesión sobrevive al cierre
+  /// del navegador. En móvil la sesión siempre se conserva.
+  Future<String?> signIn(
+    String email,
+    String password, {
+    bool remember = true,
+  }) => _run(() async {
+    if (kIsWeb) {
+      await _auth.setPersistence(
+        remember ? Persistence.LOCAL : Persistence.SESSION,
       );
-      if (!cred.user!.emailVerified) {
-        await _auth.signOut();
-        return 'Debes verificar tu correo antes de iniciar sesión.';
-      }
+    }
+    await _auth.signInWithEmailAndPassword(
+      email: email.trim(),
+      password: password,
+    );
+    await _ensureProfile();
+    return null;
+  });
+
+  /* ───────────── Acceso con Google ───────────── */
+
+  Future<String?> signInWithGoogle() => _run(() async {
+    if (kIsWeb) {
+      await _auth.signInWithPopup(GoogleAuthProvider());
+    } else {
+      final idToken = await GoogleAuth.requestIdToken();
+      await _auth.signInWithCredential(
+        GoogleAuthProvider.credential(idToken: idToken),
+      );
+    }
+    await _ensureProfile();
+    return null;
+  });
+
+  /* ───────────── Registro ───────────── */
+
+  Future<String?> register(String name, String email, String password) =>
+      _run(() async {
+        if (!await _users.isNameAvailable(name)) {
+          return 'Ese nombre ya está en uso.';
+        }
+        final cred = await _auth.createUserWithEmailAndPassword(
+          email: email.trim(),
+          password: password,
+        );
+        final user = cred.user!;
+        try {
+          await _users.createProfile(user.uid, name);
+        } on NameTakenException {
+          // Otra persona reservó el nombre entre la comprobación y el alta.
+          await user.delete();
+          rethrow;
+        }
+        await user.updateDisplayName(name.trim());
+        await user.sendEmailVerification();
+        return null;
+      });
+
+  /* ───────────── Verificación y contraseña ───────────── */
+
+  Future<String?> resendEmailVerification() async {
+    final user = _auth.currentUser;
+    if (user == null || user.emailVerified) {
+      return 'No hay ningún correo pendiente de verificar.';
+    }
+    try {
+      await user.sendEmailVerification();
       return null;
     } on FirebaseAuthException catch (e) {
-      return e.message;
-    } finally {
-      _isLoading = false;
-      notifyListeners();
+      return authErrorMessage(e.code);
     }
   }
 
-  /* ───────────── Login con Google ───────────── */
-
-  Future<String?> signInWithGoogle() async {
-    _isLoading = true;
-    notifyListeners();
+  /// Vuelve a consultar a Firebase si el correo ya está verificado.
+  Future<bool> refreshEmailVerified() async {
+    final user = _auth.currentUser;
+    if (user == null) return false;
     try {
-      final googleUser = await GoogleSignIn().signIn();
-      if (googleUser == null) return 'Inicio de sesión cancelado.';
-      final googleAuth = await googleUser.authentication;
-
-      final credential = GoogleAuthProvider.credential(
-        accessToken: googleAuth.accessToken,
-        idToken: googleAuth.idToken,
-      );
-      final result = await _auth.signInWithCredential(credential);
-
-      // Guardar usuario nuevo
-      if ((result.additionalUserInfo?.isNewUser ?? false) &&
-          currentUser != null) {
-        await _firestore.collection('usuarios').doc(currentUser!.uid).set({
-          'email': currentUser!.email,
-          'nombre': googleUser.displayName ?? '',
-          'createdAt': FieldValue.serverTimestamp(),
-        });
+      await user.reload();
+      final fresh = _auth.currentUser;
+      if (fresh != null && fresh.emailVerified) {
+        // Renueva el token para que el BFF vea el correo como verificado.
+        await fresh.getIdToken(true);
       }
-      return null;
-    } catch (e) {
-      return 'Error al iniciar sesión con Google: ${e.toString()}';
-    } finally {
-      _isLoading = false;
-      notifyListeners();
+    } on FirebaseAuthException catch (e) {
+      debugPrint('No se pudo recargar el usuario: ${e.code}');
     }
+    _status = _statusOf(_auth.currentUser);
+    notifyListeners();
+    return _status == AuthStatus.signedIn;
   }
-
-  /* ───────────── Restablecer contraseña ───────────── */
 
   Future<String?> sendPasswordReset(String email) async {
-    _isLoading = true;
-    notifyListeners();
     try {
       await _auth.sendPasswordResetEmail(email: email.trim());
       return null;
     } on FirebaseAuthException catch (e) {
-      return e.message;
-    } finally {
-      _isLoading = false;
-      notifyListeners();
+      return authErrorMessage(e.code);
     }
   }
 
-  /* ───────────── Reenviar verificación ───────────── */
-
-  Future<String?> resendEmailVerification() async {
-    _isLoading = true;
-    notifyListeners();
-    try {
-      final user = currentUser;
-      if (user != null && !user.emailVerified) {
-        await user.sendEmailVerification();
-        return null;
-      }
-      return 'El usuario ya está verificado o no existe.';
-    } catch (_) {
-      return 'Error al enviar el correo de verificación.';
-    } finally {
-      _isLoading = false;
-      notifyListeners();
-    }
-  }
-
-  /* ───────────── Registro ───────────── */
-
-  Future<String?> register(String name, String email, String password) async {
-    _isLoading = true;
-    notifyListeners();
-    try {
-      // 1) Crear la cuenta
-      final cred = await _auth.createUserWithEmailAndPassword(
-        email: email.trim(),
-        password: password,
-      );
-
-      // 2) Enviar email de verificación
-      await cred.user!.sendEmailVerification();
-
-      // 3) Guardar en Firestore
-      await _firestore.collection('usuarios').doc(cred.user!.uid).set({
-        'nombre': name.trim(),
-        'email': email.trim(),
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-
-      // 4) Cerrar sesión para que el router NO redirija a /home
-      await _auth.signOut();
-
-      return null;
-    } on FirebaseAuthException catch (e) {
-      return e.message;
-    } catch (e) {
-      return 'Error al registrar usuario: ${e.toString()}';
-    } finally {
-      _isLoading = false;
-      notifyListeners();
-    }
-  }
-
-  /* ───────────── Logout ───────────── */
+  /* ───────────── Salida ───────────── */
 
   Future<void> logout() async {
+    await GoogleAuth.signOut();
     await _auth.signOut();
-    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _sub.cancel();
+    super.dispose();
   }
 }

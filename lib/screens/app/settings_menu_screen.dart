@@ -1,114 +1,65 @@
-// lib/screens/settings/settings_menu_screen.dart
-
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import '/services/user_service.dart';
+import 'package:provider/provider.dart';
+
+import '/core/feedback.dart';
+import '/providers/auth_provider.dart';
+import '/widgets/common/centered_card.dart';
 
 class SettingsMenuScreen extends StatelessWidget {
-  const SettingsMenuScreen({Key? key}) : super(key: key);
+  const SettingsMenuScreen({super.key});
+
+  Future<void> _logout(BuildContext context) async {
+    final auth = context.read<AuthProvider>();
+    final confirmed = await confirmDialog(
+      context,
+      title: 'Cerrar sesión',
+      message: '¿Quieres salir de tu cuenta?',
+      confirmLabel: 'Cerrar sesión',
+    );
+    // Al salir, el router lleva a la pantalla de acceso.
+    if (confirmed) await auth.logout();
+  }
 
   @override
   Widget build(BuildContext context) {
-    const maxWidth = 450.0;
-    final cardColor = Theme.of(context).cardColor;
-    final shadowColor = Theme.of(context).shadowColor.withOpacity(0.1);
+    Widget tile(IconData icon, String text, String route) => ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(icon),
+      title: Text(text),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.goNamed(route),
+    );
 
     return Scaffold(
       appBar: AppBar(title: const Text('Ajustes')),
-      body: Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: maxWidth),
-          margin: const EdgeInsets.symmetric(vertical: 40),
-          padding: const EdgeInsets.all(30),
-          decoration: BoxDecoration(
-            color: cardColor,
-            borderRadius: const BorderRadius.all(Radius.circular(20)),
-            boxShadow: [
-              BoxShadow(
-                color: shadowColor,
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _tile(
-                context,
-                Icons.person_outline,
-                'Información de la cuenta',
-                () => context.pushNamed('cuenta'),
-              ),
-              _tile(
-                context,
-                Icons.palette_outlined,
-                'Tema y apariencia',
-                () => context.pushNamed('apariencia'),
-              ),
-              /*_tile(
-                context,
-                Icons.language_outlined,
-                'Idioma',
-                () => context.pushNamed('idioma'),*/
-              _tile(
-                context,
-                Icons.map_outlined,
-                'Ajustes de mapa',
-                () => context.pushNamed('mapSettings'),
-              ),
-              _tile(
-                context,
-                Icons.notifications_outlined,
-                'Notificaciones',
-                () => context.pushNamed('notificaciones'),
-              ),
-              _tile(
-                context,
-                Icons.insert_chart_outlined,
-                'Informe de uso',
-                () => context.pushNamed('informe_uso'),
-              ),
-              _tile(
-                context,
-                Icons.question_answer_outlined,
-                'Preguntas frecuentes',
-                () => context.pushNamed('faq'),
-              ),
-              _tile(
-                context,
-                Icons.info_outline,
-                'Acerca de',
-                () => context.pushNamed('acerca'),
-              ),
-              const Divider(height: 32),
-              _tile(context, Icons.logout, 'Cerrar sesión', () async {
-                await UserService().logout();
-                context.goNamed('login');
-              }),
-            ],
-          ),
+      body: CenteredCard(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            tile(Icons.person_outline, 'Información de la cuenta', 'cuenta'),
+            tile(Icons.queue_music, 'Mis listas', 'listas'),
+            tile(Icons.palette_outlined, 'Tema y apariencia', 'apariencia'),
+            tile(Icons.map_outlined, 'Ajustes de mapa', 'mapSettings'),
+            tile(
+              Icons.notifications_outlined,
+              'Notificaciones',
+              'notificaciones',
+            ),
+            tile(Icons.insert_chart_outlined, 'Informe de uso', 'informe_uso'),
+            tile(Icons.help_outline, 'Preguntas frecuentes', 'faq'),
+            tile(Icons.info_outline, 'Acerca de', 'acerca'),
+            const Divider(height: 24),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.logout),
+              title: const Text('Cerrar sesión'),
+              onTap: () => _logout(context),
+            ),
+          ],
         ),
       ),
-    );
-  }
-
-  ListTile _tile(
-    BuildContext ctx,
-    IconData icon,
-    String text,
-    VoidCallback onTap,
-  ) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(icon, color: Theme.of(ctx).iconTheme.color),
-      title: Text(text, style: Theme.of(ctx).textTheme.bodyLarge),
-      trailing: Icon(
-        Icons.arrow_forward_ios,
-        size: 16,
-        color: Theme.of(ctx).iconTheme.color,
-      ),
-      onTap: onTap,
     );
   }
 }

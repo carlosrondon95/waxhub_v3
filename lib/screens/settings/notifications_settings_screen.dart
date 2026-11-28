@@ -1,51 +1,56 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../providers/notifications_provider.dart';
+
+import '/core/feedback.dart';
+import '/providers/notifications_provider.dart';
+import '/widgets/common/centered_card.dart';
 
 class NotificationsSettingsScreen extends StatelessWidget {
-  const NotificationsSettingsScreen({Key? key}) : super(key: key);
+  const NotificationsSettingsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    const maxWidth = 450.0;
-    final cardColor = Theme.of(context).cardColor;
-    final shadowColor = Theme.of(context).shadowColor.withOpacity(0.1);
     final notif = context.watch<NotificationsProvider>();
+    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Notificaciones')),
-      body: Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: maxWidth),
-          margin: const EdgeInsets.symmetric(vertical: 40),
-          padding: const EdgeInsets.all(30),
-          decoration: BoxDecoration(
-            color: cardColor,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: shadowColor,
-                blurRadius: 10,
-                offset: const Offset(0, 4),
+      body: CenteredCard(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              secondary: const Icon(Icons.storefront_outlined),
+              title: const Text('Tiendas cercanas'),
+              subtitle: const Text(
+                'Avisa al abrir el mapa si hay una tienda a menos de 1 km.',
+              ),
+              value: notif.notifyNearbyShops,
+              onChanged:
+                  notif.isSupported
+                      ? (value) async {
+                        final ok = await notif.setNotifyNearbyShops(value);
+                        if (!ok && context.mounted) {
+                          showSnack(
+                            context,
+                            'Permiso de notificaciones denegado. Actívalo en '
+                            'los ajustes del dispositivo.',
+                            error: true,
+                          );
+                        }
+                      }
+                      : null,
+            ),
+            if (!notif.isSupported) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Las notificaciones solo están disponibles en la app móvil.',
+                style: theme.textTheme.bodySmall,
               ),
             ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: Icon(
-                  Icons.storefront_outlined,
-                  color: Theme.of(context).iconTheme.color,
-                ),
-                title: const Text('Tiendas cercanas'),
-                trailing: Switch(
-                  value: notif.notifyNearbyShops,
-                  onChanged: notif.setNotifyNearbyShops,
-                ),
-              ),
-            ],
-          ),
+          ],
         ),
       ),
     );

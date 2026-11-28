@@ -1,101 +1,41 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:provider/provider.dart';
 
+import '/core/feedback.dart';
 import '/providers/auth_provider.dart';
 
+/// Botón "Continuar con Google". Al terminar, el router redirige solo.
 class GoogleSignInButton extends StatelessWidget {
-  const GoogleSignInButton({Key? key}) : super(key: key);
-
-  static const double _iconSize = 24;
-  static const double _fontSize = 18;
+  const GoogleSignInButton({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final auth = context.read<AuthProvider>();
-
-    Future<void> _showAlert({
-      required BuildContext ctx,
-      required String title,
-      required String message,
-      required IconData icon,
-      required Color iconColor,
-    }) {
-      return showDialog(
-        context: ctx,
-        builder:
-            (dialogCtx) => AlertDialog(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              title: Row(
-                children: [
-                  Icon(icon, color: iconColor, size: 28),
-                  const SizedBox(width: 8),
-                  Text(title, style: TextStyle(fontWeight: FontWeight.w600)),
-                ],
-              ),
-              content: Text(message),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogCtx).pop(),
-                  child: const Text('Aceptar'),
-                ),
-              ],
-            ),
-      );
-    }
+    final auth = context.watch<AuthProvider>();
 
     return OutlinedButton(
-      onPressed: () async {
-        final err = await auth.signInWithGoogle();
-        if (err == null) {
-          await _showAlert(
-            ctx: context,
-            title: '¡Éxito!',
-            message: 'Has iniciado sesión con Google correctamente.',
-            icon: Icons.check_circle_outline,
-            iconColor: Colors.green,
-          );
-        } else {
-          await _showAlert(
-            ctx: context,
-            title: 'Error',
-            message: err,
-            icon: Icons.error_outline,
-            iconColor: Colors.red,
-          );
-        }
-      },
+      onPressed:
+          auth.isLoading
+              ? null
+              : () async {
+                final error = await auth.signInWithGoogle();
+                if (error != null && context.mounted) {
+                  showSnack(context, error, error: true);
+                }
+              },
       style: OutlinedButton.styleFrom(
         minimumSize: const Size.fromHeight(50),
-        side: const BorderSide(color: Color(0xFFededed)),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
+        side: BorderSide(color: Theme.of(context).dividerColor),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SvgPicture.asset(
-            'assets/icons/google_logo.svg',
-            height: _iconSize,
-            width: _iconSize,
-          ),
-          const SizedBox(width: 10),
-          RichText(
-            text: TextSpan(
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                fontSize: _fontSize,
-                fontWeight: FontWeight.w600,
-              ),
-              children: const [
-                TextSpan(text: 'G', style: TextStyle(color: Color(0xFF4285F4))),
-                TextSpan(text: 'o', style: TextStyle(color: Color(0xFFEA4335))),
-                TextSpan(text: 'o', style: TextStyle(color: Color(0xFFFBBC05))),
-                TextSpan(text: 'g', style: TextStyle(color: Color(0xFF4285F4))),
-                TextSpan(text: 'l', style: TextStyle(color: Color(0xFF34A853))),
-                TextSpan(text: 'e', style: TextStyle(color: Color(0xFFEA4335))),
-              ],
-            ),
+          SvgPicture.asset('assets/icons/google_logo.svg', height: 22, width: 22),
+          const SizedBox(width: 12),
+          const Text(
+            'Continuar con Google',
+            style: TextStyle(fontWeight: FontWeight.w600),
           ),
         ],
       ),

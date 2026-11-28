@@ -1,163 +1,236 @@
-// lib/providers/map_provider.dart
-
-import 'dart:math';
-
-import 'package:flutter/material.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:flutter/foundation.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:location/location.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter_google_maps_webservices/places.dart' as g_places;
 
-import '../services/google_places_service.dart';
+import '../core/constants.dart';
+import '../models/shop.dart';
+import '../services/bff_client.dart';
 import '../services/notification_service.dart';
 
-class MapProvider extends ChangeNotifier {
-  // ————————————————————————————————————————————— Ajustes de mapa —————————————————————————————————————————————
-  int radius = 10000;
-  MapType mapType = MapType.normal;
-  bool showPOIs = true;
+enum MapStatus { idle, locating, loading, ready, error }
 
-  // Carga inicial de prefs
-  MapProvider() {
+/// Por qué no se pudo obtener la ubicación del usuario.
+enum LocationIssue { none, denied, serviceOff, unavailable }
+
+enum MapStyle {
+  auto('Automático'),
+  light('Claro'),
+  dark('Oscuro');
+
+  const MapStyle(this.label);
+  final String label;
+
+  static MapStyle parse(String? name) =>
+      values.firstWhere((v) => v.name == name, orElse: () => MapStyle.auto);
+}
+
+/// Una tienda junto a su distancia al punto de referencia.
+class ShopEntry {
+  final Shop shop;
+
+  /// Metros hasta el usuario (o hasta el centro de búsqueda si no hay
+  /// ubicación).
+  final double distance;
+
+  const ShopEntry(this.shop, this.distance);
+
+  LatLng get position => LatLng(shop.lat, shop.lng);
+}
+
+/// Función que obtiene la posición del dispositivo. Se inyecta en los tests.
+typedef Locator = Future<LatLng> Function();
+
+class LocationException implements Exception {
+  final LocationIssue issue;
+  const LocationException(this.issue);
+}
+
+/// Estado del mapa de tiendas: ubicación, búsqueda y ajustes.
+class MapProvider extends ChangeNotifier {
+  MapProvider({BffClient? bff, Locator? locator})
+    : _bff = bff ?? BffClient(),
+      _locate = locator ?? _deviceLocation {
     _loadSettings();
   }
 
+  /// Centro por defecto cuando no hay ubicación (Madrid, Puerta del Sol).
+  static const fallbackCenter = LatLng(40.4168, -3.7038);
+  static const _distance = Distance();
+
+  final BffClient _bff;
+  final Locator _locate;
+
+  // ───────────────────────────── Ajustes ─────────────────────────────
+
+  int radius = 10000;
+  MapStyle style = MapStyle.auto;
+
   Future<void> _loadSettings() async {
-    final sp = await SharedPreferences.getInstance();
-    radius = sp.getInt('map_radius') ?? radius;
-    mapType = MapType.values[sp.getInt('map_type') ?? 0];
-    showPOIs = sp.getBool('map_show_pois') ?? showPOIs;
+    final prefs = await SharedPreferences.getInstance();
+    radius = prefs.getInt(PrefsKeys.mapRadius) ?? radius;
+    style = MapStyle.parse(prefs.getString(PrefsKeys.mapStyle));
     notifyListeners();
   }
 
-  /// Cambia el radio, lo persiste y recarga marcadores
-  Future<void> setRadius(int r) async {
-    radius = r;
+  /// Cambia el radio y repite la búsqueda en el mismo punto.
+  Future<void> setRadius(int meters) async {
+    radius = meters;
     notifyListeners();
-    await saveSettings();
-    await _loadMarkers();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(PrefsKeys.mapRadius, meters);
+    final c = center;
+    if (c != null) await _search(c, notify: false);
   }
 
-  void setMapType(MapType? t) {
-    if (t == null) return;
-    mapType = t;
+  Future<void> setStyle(MapStyle value) async {
+    style = value;
     notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(PrefsKeys.mapStyle, value.name);
   }
 
-  void setShowPOIs(bool v) {
-    showPOIs = v;
-    notifyListeners();
-  }
+  // ───────────────────────────── Estado ─────────────────────────────
 
-  Future<void> saveSettings() async {
-    final sp = await SharedPreferences.getInstance();
-    await sp.setInt('map_radius', radius);
-    await sp.setInt('map_type', mapType.index);
-    await sp.setBool('map_show_pois', showPOIs);
-  }
+  MapStatus status = MapStatus.idle;
+  LocationIssue locationIssue = LocationIssue.none;
+  String? errorMessage;
 
-  // ————————————————————————————————————————————— Lógica de mapa —————————————————————————————————————————————
-  final _loc = Location();
-  final _places = GooglePlacesService();
-
-  bool hasPermission = false;
-  bool isLoading = false;
+  /// Posición real del usuario, si se pudo obtener.
   LatLng? userLocation;
 
-  Set<Marker> markers = {};
-  List<g_places.PlacesSearchResult> shops = [];
+  /// Punto alrededor del cual se buscaron las tiendas.
+  LatLng? center;
+  List<ShopEntry> shops = const [];
 
-  /// Inicializa permisos, localización y marcadores
+  bool get isBusy =>
+      status == MapStatus.locating || status == MapStatus.loading;
+
+  /// Primera carga al abrir la pantalla; no repite si ya hay resultados.
   Future<void> init() async {
-    // Carga ajustes de mapa
-    await _loadSettings();
-
-    // Solicita permiso de ubicación
-    final perm = await _loc.requestPermission();
-    hasPermission = perm == PermissionStatus.granted;
-    notifyListeners();
-    if (!hasPermission) return;
-
-    // Obtiene ubicación actual
-    final l = await _loc.getLocation();
-    if (l.latitude == null || l.longitude == null) return;
-    userLocation = LatLng(l.latitude!, l.longitude!);
-    notifyListeners();
-
-    // Carga marcadores y lanza notificaciones si procede
-    await _loadMarkers();
+    if (status != MapStatus.idle) return;
+    await locateAndSearch();
   }
 
-  Future<void> _loadMarkers() async {
-    if (userLocation == null) return;
-
-    isLoading = true;
+  /// Obtiene la ubicación y busca tiendas alrededor.
+  Future<void> locateAndSearch() async {
+    status = MapStatus.locating;
+    locationIssue = LocationIssue.none;
+    errorMessage = null;
     notifyListeners();
 
     try {
-      // Obtiene tiendas según radio
-      shops = await _places.buscarTiendas(
-        lat: userLocation!.latitude,
-        lng: userLocation!.longitude,
+      userLocation = await _locate();
+    } on LocationException catch (e) {
+      userLocation = null;
+      locationIssue = e.issue;
+    } on Exception catch (e) {
+      debugPrint('Ubicación no disponible: $e');
+      userLocation = null;
+      locationIssue = LocationIssue.unavailable;
+    }
+
+    if (userLocation == null) {
+      // Sin ubicación se puede seguir usando "Buscar en esta zona".
+      center ??= fallbackCenter;
+      shops = const [];
+      status = MapStatus.ready;
+      notifyListeners();
+      return;
+    }
+    await _search(userLocation!, notify: true);
+  }
+
+  /// Busca alrededor de un punto elegido moviendo el mapa.
+  Future<void> searchAt(LatLng point) => _search(point, notify: false);
+
+  /// Repite la última búsqueda.
+  Future<void> refresh() async {
+    final c = center;
+    if (c == null) return locateAndSearch();
+    await _search(c, notify: false);
+  }
+
+  Future<void> _search(LatLng point, {required bool notify}) async {
+    status = MapStatus.loading;
+    errorMessage = null;
+    center = point;
+    notifyListeners();
+
+    try {
+      final found = await _bff.nearbyShops(
+        lat: point.latitude,
+        lng: point.longitude,
         radius: radius,
       );
-
-      // Crea marcadores para el mapa
-      markers =
-          shops.map((p) {
-            final geo = p.geometry!.location;
-            return Marker(
-              markerId: MarkerId(p.placeId),
-              position: LatLng(geo.lat, geo.lng),
-              infoWindow: InfoWindow(title: p.name),
-            );
-          }).toSet();
-
-      // Comprueba preferencias para notificar tiendas cercanas
-      final prefs = await SharedPreferences.getInstance();
-      final notify = prefs.getBool('notify_nearby_shops') ?? false;
-      if (notify) {
-        for (var shop in shops) {
-          final lat2 = shop.geometry!.location.lat;
-          final lng2 = shop.geometry!.location.lng;
-          final dist = _distanceInMeters(
-            userLocation!.latitude,
-            userLocation!.longitude,
-            lat2,
-            lng2,
-          );
-          if (dist < 1000) {
-            await NotificationService.showNearbyShopNotification(
-              shop.name,
-              dist,
-            );
-          }
-        }
-      }
-    } catch (e) {
-      debugPrint('Places error: $e');
-      shops = [];
-      markers = {};
-    } finally {
-      isLoading = false;
-      notifyListeners();
+      final origin = userLocation ?? point;
+      shops = [
+          for (final s in found)
+            ShopEntry(s, _distance(origin, LatLng(s.lat, s.lng))),
+        ]
+        ..sort((a, b) => a.distance.compareTo(b.distance));
+      status = MapStatus.ready;
+      if (notify) await _notifyNearby();
+    } on Exception catch (e) {
+      debugPrint('Error al buscar tiendas: $e');
+      shops = const [];
+      errorMessage = describeError(e);
+      status = MapStatus.error;
     }
+    notifyListeners();
   }
 
-  // Calcula la distancia
-  double _distanceInMeters(double lat1, double lon1, double lat2, double lon2) {
-    const R = 6371000; // radio Tierra en metros
-    final dLat = _deg2rad(lat2 - lat1);
-    final dLon = _deg2rad(lon2 - lon1);
-    final a =
-        sin(dLat / 2) * sin(dLat / 2) +
-        cos(_deg2rad(lat1)) *
-            cos(_deg2rad(lat2)) *
-            sin(dLon / 2) *
-            sin(dLon / 2);
-    final c = 2 * atan2(sqrt(a), sqrt(1 - a));
-    return R * c;
+  // ───────────────────────────── Avisos ─────────────────────────────
+
+  /// Avisa una sola vez al día de cada tienda a menos de 1 km.
+  Future<void> _notifyNearby() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!(prefs.getBool(PrefsKeys.notifyNearbyShops) ?? false)) return;
+
+    final near = [
+      for (final e in shops)
+        if (e.distance <= Limits.nearbyShopMeters) e.shop,
+    ];
+    if (near.isEmpty) return;
+
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    final saved = prefs.getStringList(PrefsKeys.notifiedShops) ?? const [];
+    final already =
+        saved.isNotEmpty && saved.first == today
+            ? saved.skip(1).toSet()
+            : <String>{};
+    final fresh = [for (final s in near) if (!already.contains(s.id)) s];
+    if (fresh.isEmpty) return;
+
+    await NotificationService.showNearbyShops([for (final s in fresh) s.name]);
+    await prefs.setStringList(PrefsKeys.notifiedShops, [
+      today,
+      ...already,
+      for (final s in fresh) s.id,
+    ]);
   }
 
-  double _deg2rad(double deg) => deg * (pi / 180);
+  // ───────────────────────────── Ubicación ─────────────────────────────
+
+  static Future<LatLng> _deviceLocation() async {
+    final location = Location();
+
+    if (!await location.serviceEnabled() && !await location.requestService()) {
+      throw const LocationException(LocationIssue.serviceOff);
+    }
+
+    var permission = await location.hasPermission();
+    if (permission == PermissionStatus.denied) {
+      permission = await location.requestPermission();
+    }
+    if (permission != PermissionStatus.granted &&
+        permission != PermissionStatus.grantedLimited) {
+      throw const LocationException(LocationIssue.denied);
+    }
+
+    final data = await location.getLocation().timeout(
+      const Duration(seconds: 20),
+    );
+    return LatLng(data.latitude, data.longitude);
+  }
 }

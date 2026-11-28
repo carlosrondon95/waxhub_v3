@@ -1,126 +1,124 @@
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-class AboutScreen extends StatelessWidget {
-  const AboutScreen({Key? key}) : super(key: key);
+class AboutScreen extends StatefulWidget {
+  const AboutScreen({super.key});
+
+  @override
+  State<AboutScreen> createState() => _AboutScreenState();
+}
+
+class _AboutScreenState extends State<AboutScreen> {
+  late final Future<PackageInfo> _info = PackageInfo.fromPlatform();
+
+  Future<void> _open(String url) async {
+    try {
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } on Exception {
+      // Un enlace que no abre no merece interrumpir al usuario.
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final onBg = colorScheme.onBackground;
-    final onBgMedium = onBg.withOpacity(0.8);
-    final onBgLight = onBg.withOpacity(0.6);
-    final accent = colorScheme.primary;
+    final theme = Theme.of(context);
+    final accent = theme.colorScheme.primary;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Acerca de')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(child: Icon(Icons.album, size: 72, color: accent)),
-            const SizedBox(height: 8),
-            Center(
-              child: Text(
-                'WaxHub',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  color: accent,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Center(
-              child: Text(
-                'Versión 1.0.0',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(color: onBgMedium),
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'WaxHub es una plataforma diseñada especialmente para coleccionistas de vinilos. '
-              'Su interfaz te permite:',
-              style: Theme.of(
-                context,
-              ).textTheme.bodyLarge?.copyWith(color: onBg, height: 1.5),
-            ),
-            const SizedBox(height: 12),
-            _bullet(
-              context,
-              'Añadir y catalogar discos de forma ágil.',
-              accent,
-              onBg,
-            ),
-            _bullet(
-              context,
-              'Crear listas personalizadas y destacar tus favoritos.',
-              accent,
-              onBg,
-            ),
-            _bullet(
-              context,
-              'Explorar un mapa interactivo de tiendas cercanas.',
-              accent,
-              onBg,
-            ),
-            _bullet(
-              context,
-              'Disfrutar de acceso seguro y sincronización en la nube.',
-              accent,
-              onBg,
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'Con WaxHub tendrás tu colección siempre bajo control.',
-              style: Theme.of(
-                context,
-              ).textTheme.bodyLarge?.copyWith(color: onBg, height: 1.5),
-            ),
-            const SizedBox(height: 24),
-            Divider(color: Theme.of(context).dividerColor, thickness: 1),
-            const SizedBox(height: 16),
-            Text(
-              'Licencia MIT\n© 2025 WaxHub. Todos los derechos reservados.',
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: onBgLight, height: 1.4),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'Desarrollado por Carlos Rondón Pérez\n'
-              'Proyecto de Fin de Ciclo\n'
-              'CFGS Desarrollo de Aplicaciones Multiplataforma',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: onBgLight,
-                fontStyle: FontStyle.italic,
-                height: 1.4,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _bullet(BuildContext context, String text, Color accent, Color onBg) {
-    return Padding(
+    Widget bullet(String text) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(Icons.check_circle, size: 20, color: accent),
           const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              text,
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: onBg, height: 1.4),
+          Expanded(child: Text(text)),
+        ],
+      ),
+    );
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Acerca de')),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600),
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              children: [
+                Icon(Icons.album, size: 72, color: accent),
+                const SizedBox(height: 8),
+                Text(
+                  'WaxHub',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleLarge?.copyWith(color: accent),
+                ),
+                const SizedBox(height: 4),
+                FutureBuilder<PackageInfo>(
+                  future: _info,
+                  builder:
+                      (context, snapshot) => Text(
+                        snapshot.hasData
+                            ? 'Versión ${snapshot.data!.version}'
+                            : ' ',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                ),
+                const SizedBox(height: 24),
+                const Text(
+                  'WaxHub es una aplicación para coleccionistas de vinilos. '
+                  'Con ella puedes:',
+                ),
+                const SizedBox(height: 8),
+                bullet('Catalogar tus discos con los datos de Discogs.'),
+                bullet('Organizarlos en listas, favoritos y deseados.'),
+                bullet('Encontrar tiendas de discos cerca de ti.'),
+                bullet('Consultar tu colección en cualquier dispositivo.'),
+                const Divider(height: 40),
+                Text('Créditos', style: theme.textTheme.titleMedium),
+                const SizedBox(height: 8),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.library_music_outlined),
+                  title: const Text('Datos de discos: Discogs'),
+                  subtitle: const Text(
+                    'Esta aplicación usa la API de Discogs, pero no está '
+                    'afiliada, patrocinada ni avalada por Discogs.',
+                  ),
+                  onTap: () => _open('https://www.discogs.com'),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.map_outlined),
+                  title: const Text('Mapa y tiendas: OpenStreetMap'),
+                  subtitle: const Text(
+                    '© Colaboradores de OpenStreetMap, bajo licencia ODbL.',
+                  ),
+                  onTap: () => _open('https://www.openstreetmap.org/copyright'),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.description_outlined),
+                  title: const Text('Licencias de software libre'),
+                  onTap:
+                      () => showLicensePage(
+                        context: context,
+                        applicationName: 'WaxHub',
+                      ),
+                ),
+                const Divider(height: 40),
+                Text(
+                  'Desarrollado por Carlos Rondón Pérez\n'
+                  'Proyecto de Fin de Ciclo · CFGS Desarrollo de '
+                  'Aplicaciones Multiplataforma\n'
+                  'Código publicado bajo licencia MIT.',
+                  style: theme.textTheme.bodySmall?.copyWith(height: 1.5),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }

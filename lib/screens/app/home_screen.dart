@@ -1,75 +1,90 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+import '/providers/auth_provider.dart';
+import '/providers/collection_provider.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
-  void _goTo(BuildContext context, String route) => context.push(route);
-
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final name = context.select<AuthProvider, String?>(
+      (a) => a.currentUser?.displayName,
+    );
+    final collection = context.watch<CollectionProvider>();
+    final count = collection.ownedCount;
+
+    final String summary;
+    if (collection.isLoading) {
+      summary = 'Cargando tu colección…';
+    } else if (count == 0) {
+      summary = 'Añade tu primer disco para empezar';
+    } else {
+      summary = count == 1 ? '1 disco en tu colección' : '$count discos en tu colección';
+    }
+
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        automaticallyImplyLeading: false,
-      ),
       body: SafeArea(
-        child: Align(
-          alignment: const Alignment(0, -0.4),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 16.0,
-              vertical: 8.0,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Fila superior: Añadir disco & Colección
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: _IconLabel(
-                        icon: Icons.add,
-                        label: 'Añadir Disco',
-                        onTap: () => _goTo(context, '/nuevo_disco'),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    (name == null || name.isEmpty) ? 'Hola' : 'Hola, $name',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(summary, style: theme.textTheme.bodyMedium),
+                  const SizedBox(height: 28),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _HomeAction(
+                          icon: Icons.add_circle_outline,
+                          label: 'Añadir disco',
+                          onTap: () => context.goNamed('nuevo_disco'),
+                        ),
                       ),
-                    ),
-                    Expanded(
-                      child: _IconLabel(
-                        icon: Icons.collections,
-                        label: 'Ver Colección',
-                        onTap: () => _goTo(context, '/coleccion'),
+                      Expanded(
+                        child: _HomeAction(
+                          icon: Icons.album_outlined,
+                          label: 'Mi colección',
+                          onTap: () => context.goNamed('coleccion'),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                // Logo
-                Image.asset('assets/images/waxhub.png', height: 150),
-                const SizedBox(height: 16),
-                // Fila inferior: Mapa de Tiendas & Opciones
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: _IconLabel(
-                        icon: Icons.map,
-                        label: 'Tiendas Cercanas',
-                        onTap: () => _goTo(context, '/mapa_tiendas'),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Image.asset('assets/images/waxhub.png', height: 140),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _HomeAction(
+                          icon: Icons.map_outlined,
+                          label: 'Tiendas cercanas',
+                          onTap: () => context.goNamed('mapa_tiendas'),
+                        ),
                       ),
-                    ),
-                    Expanded(
-                      child: _IconLabel(
-                        icon: Icons.settings,
-                        label: 'Ajustes',
-                        onTap: () => _goTo(context, '/ajustes'),
+                      Expanded(
+                        child: _HomeAction(
+                          icon: Icons.settings_outlined,
+                          label: 'Ajustes',
+                          onTap: () => context.goNamed('ajustes'),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -78,35 +93,43 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-class _IconLabel extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  static const double _iconSize = 50;
-
-  const _IconLabel({
+class _HomeAction extends StatelessWidget {
+  const _HomeAction({
     required this.icon,
     required this.label,
     required this.onTap,
   });
 
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: _iconSize, color: colors.primary),
-          const SizedBox(height: 8),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyLarge,
+    final theme = Theme.of(context);
+    return Semantics(
+      button: true,
+      label: label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 50, color: theme.colorScheme.primary),
+              const SizedBox(height: 8),
+              ExcludeSemantics(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyLarge,
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

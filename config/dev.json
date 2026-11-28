@@ -1,0 +1,4 @@
+{
+  "USE_EMULATORS": "true",
+  "BFF_URL": "http://localhost:8787"
+}

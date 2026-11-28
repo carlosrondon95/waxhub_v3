@@ -1,89 +1,110 @@
-// lib/services/notification_service.dart
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:timezone/data/latest.dart' as tz;
+import 'package:go_router/go_router.dart';
 
+/// Notificaciones locales (aviso de tiendas cercanas).
+///
+/// Solo existen en Android e iOS; en el resto de plataformas las llamadas no
+/// hacen nada.
 class NotificationService {
-  // Singleton plugin instance
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
 
-  // Navigator key for handling taps
+  /// Clave del navegador raíz: permite abrir una pantalla al tocar un aviso.
   static final GlobalKey<NavigatorState> navigatorKey =
       GlobalKey<NavigatorState>();
 
-  // Channel IDs
-  static const String _shopChannelId = 'nearby_shop_channel';
+  static const _shopChannelId = 'nearby_shop_channel';
+  static const _shopNotificationId = 1001;
+  static const _shopPayload = 'nearby_shop';
 
-  /// Initialize plugin and timezones
+  static bool _ready = false;
+
+  static bool get isSupported =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
   static Future<void> init() async {
-    tz.initializeTimeZones();
-
-    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-    final iosInit = DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
+    if (!isSupported || _ready) return;
+    const settings = InitializationSettings(
+      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      // El permiso se pide cuando el usuario activa los avisos, no al arrancar.
+      iOS: DarwinInitializationSettings(
+        requestAlertPermission: false,
+        requestBadgePermission: false,
+        requestSoundPermission: false,
+      ),
     );
-    final initSettings = InitializationSettings(
-      android: androidInit,
-      iOS: iosInit,
-    );
-
-    await _plugin.initialize(
-      initSettings,
-      onDidReceiveNotificationResponse: _onNotificationResponse,
-    );
-
-    // iOS permissions
-    await _plugin
-        .resolvePlatformSpecificImplementation<
-          IOSFlutterLocalNotificationsPlugin
-        >()
-        ?.requestPermissions(alert: true, badge: true, sound: true);
+    try {
+      await _plugin.initialize(
+        settings: settings,
+        onDidReceiveNotificationResponse: _onTap,
+      );
+      _ready = true;
+    } on Exception catch (e) {
+      debugPrint('Notificaciones no disponibles: $e');
+    }
   }
 
-  /// Show an immediate notification for a nearby shop
-  static Future<void> showNearbyShopNotification(
-    String shopName,
-    double distanceMeters,
-  ) async {
-    final id = DateTime.now().millisecondsSinceEpoch.remainder(100000);
+  /// Pide permiso al sistema (Android 13+ e iOS). Devuelve si está concedido.
+  static Future<bool> requestPermission() async {
+    if (!isSupported) return false;
+    await init();
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      final android =
+          _plugin
+              .resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin
+              >();
+      return await android?.requestNotificationsPermission() ?? false;
+    }
+    final ios =
+        _plugin
+            .resolvePlatformSpecificImplementation<
+              IOSFlutterLocalNotificationsPlugin
+            >();
+    return await ios?.requestPermissions(alert: true, badge: true, sound: true) ??
+        false;
+  }
 
-    final androidDetails = AndroidNotificationDetails(
-      _shopChannelId,
-      'Tiendas cercanas',
-      channelDescription: 'Alertas de vinilo cerca de ti',
-      importance: Importance.max,
-      priority: Priority.high,
-    );
-    const iosDetails = DarwinNotificationDetails();
-    final details = NotificationDetails(
-      android: androidDetails,
-      iOS: iosDetails,
+  /// Un único aviso que resume las tiendas cercanas (sustituye al anterior).
+  static Future<void> showNearbyShops(List<String> shopNames) async {
+    if (!_ready || shopNames.isEmpty) return;
+
+    final title =
+        shopNames.length == 1
+            ? 'Tienda de discos cerca'
+            : '${shopNames.length} tiendas de discos cerca';
+    final body =
+        shopNames.length <= 3
+            ? shopNames.join(', ')
+            : '${shopNames.take(3).join(', ')} y ${shopNames.length - 3} más';
+
+    const details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        _shopChannelId,
+        'Tiendas cercanas',
+        channelDescription: 'Aviso cuando hay tiendas de discos cerca de ti',
+        importance: Importance.defaultImportance,
+        priority: Priority.defaultPriority,
+      ),
+      iOS: DarwinNotificationDetails(),
     );
 
     await _plugin.show(
-      id,
-      '¡Tienda cercana!',
-      'Hay una tienda a ${distanceMeters.toStringAsFixed(0)} m: $shopName',
-      details,
-      payload: '{"type":"nearby_shop","shop":"$shopName"}',
+      id: _shopNotificationId,
+      title: title,
+      body: body,
+      notificationDetails: details,
+      payload: _shopPayload,
     );
   }
 
-  /// Handle taps on notifications
-  static void _onNotificationResponse(NotificationResponse resp) {
-    final payload = resp.payload;
-    if (payload == null) return;
-
-    if (payload.contains('daily_summary') ||
-        payload.contains('weekly_summary') ||
-        payload.contains('monthly_summary')) {
-      navigatorKey.currentState?.pushNamed('/weekly_summary');
-    } else if (payload.contains('nearby_shop')) {
-      // Optionally navigate to a shop detail
-      // navigatorKey.currentState?.pushNamed('/detalle_tienda', extra: ...);
-    }
+  static void _onTap(NotificationResponse response) {
+    if (response.payload != _shopPayload) return;
+    final context = navigatorKey.currentContext;
+    if (context != null) GoRouter.of(context).go('/home/tiendas');
   }
 }

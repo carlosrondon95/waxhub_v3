@@ -1,26 +1,25 @@
-// lib/widgets/collection_carousel.dart
 import 'package:flutter/material.dart';
-import 'package:responsive_framework/responsive_framework.dart';
 
 import '/models/vinyl_record.dart';
-import '/core/image_proxy.dart';
+import '/widgets/common/cover_image.dart';
 
+/// Vista de carrusel: un disco por página, con los vecinos asomando.
 class CollectionCarousel extends StatefulWidget {
+  const CollectionCarousel({
+    super.key,
+    required this.records,
+    required this.onTap,
+  });
+
   final List<VinylRecord> records;
-  const CollectionCarousel({super.key, required this.records});
+  final ValueChanged<VinylRecord> onTap;
 
   @override
   State<CollectionCarousel> createState() => _CollectionCarouselState();
 }
 
 class _CollectionCarouselState extends State<CollectionCarousel> {
-  late final PageController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = PageController();
-  }
+  final _controller = PageController(viewportFraction: 0.82);
 
   @override
   void dispose() {
@@ -30,66 +29,56 @@ class _CollectionCarouselState extends State<CollectionCarousel> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.records.isEmpty) {
-      return const Center(child: Text('No hay discos'));
-    }
-
-    final isDesktop = ResponsiveBreakpoints.of(context).largerThan(TABLET);
-    final heightFactor = isDesktop ? 0.50 : 0.40;
+    final theme = Theme.of(context);
 
     return PageView.builder(
       controller: _controller,
       itemCount: widget.records.length,
-      itemBuilder: (_, index) {
-        final d = widget.records[index];
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            return Column(
+      itemBuilder: (context, index) {
+        final r = widget.records[index];
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(8, 12, 8, 88),
+          child: InkWell(
+            onTap: () => widget.onTap(r),
+            borderRadius: BorderRadius.circular(16),
+            child: Column(
               children: [
-                // Imagen ocupa un porcentaje fijo
-                SizedBox(
-                  height: constraints.maxHeight * heightFactor,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Image.network(
-                      proxiedImage(d.portadaUrl),
-                      fit: BoxFit.contain,
-                      errorBuilder:
-                          (_, __, ___) =>
-                              const Icon(Icons.broken_image, size: 80),
+                Expanded(
+                  child: Center(
+                    child: AspectRatio(
+                      aspectRatio: 1,
+                      child: CoverImage(
+                        url: r.portadaUrl,
+                        radius: 12,
+                        fit: BoxFit.cover,
+                      ),
                     ),
                   ),
                 ),
-                // El resto puede desplazarse si falta espacio
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Column(
-                      children: [
-                        const SizedBox(height: 16),
-                        Text(
-                          d.artista,
-                          style: Theme.of(context).textTheme.titleMedium,
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          d.titulo,
-                          style: Theme.of(context).textTheme.bodyLarge,
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '(${d.anio})',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
+                const SizedBox(height: 16),
+                Text(
+                  r.titulo,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleMedium,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  [r.artista, if (r.anio.isNotEmpty) r.anio].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${index + 1} / ${widget.records.length}',
+                  style: theme.textTheme.bodySmall,
                 ),
               ],
-            );
-          },
+            ),
+          ),
         );
       },
     );

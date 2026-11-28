@@ -1,161 +1,113 @@
 import 'package:flutter/material.dart';
 
 const _turquoise = Color(0xFF00BCD4);
-const _bg = Color(0xFF0D0D0D);
-const _surface = Color(0xFF1E1E1E);
+const _darkBackground = Color(0xFF0D0D0D);
+const _darkSurface = Color(0xFF1E1E1E);
 
-/* ─────────────────────────────  TEMA CLARO  ───────────────────────────── */
+final lightTheme = _buildTheme(Brightness.light);
+final darkTheme = _buildTheme(Brightness.dark);
 
-final lightTheme = ThemeData(
-  fontFamily: 'Poppins',
-  brightness: Brightness.light,
-  scaffoldBackgroundColor: Colors.white,
-  colorScheme: ColorScheme.fromSeed(
+/// Tema de la app. Claro y oscuro salen de la misma función para que no
+/// puedan desincronizarse.
+ThemeData _buildTheme(Brightness brightness) {
+  final isDark = brightness == Brightness.dark;
+  final surface = isDark ? _darkSurface : Colors.white;
+  final background = isDark ? _darkBackground : Colors.white;
+  final onSurface = isDark ? Colors.white : Colors.black87;
+  final muted = isDark ? Colors.white70 : Colors.black54;
+  final outline = isDark ? Colors.white30 : Colors.black26;
+
+  final scheme = ColorScheme.fromSeed(
     seedColor: _turquoise,
-    brightness: Brightness.light,
-  ),
-  useMaterial3: true,
-  appBarTheme: const AppBarTheme(
-    backgroundColor: Colors.white,
-    foregroundColor: Colors.black,
-    elevation: 1,
-  ),
-  cardTheme: const CardThemeData(
-    color: Colors.white,
-    elevation: 2,
-    margin: EdgeInsets.all(8),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.all(Radius.circular(20)),
-    ),
-  ),
+    brightness: brightness,
+    surface: surface,
+  );
+  final rounded12 = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(12),
+  );
 
-  listTileTheme: const ListTileThemeData(
-    tileColor: Colors.white,
-    iconColor: Colors.black54,
-    textColor: Colors.black87,
-  ),
-  elevatedButtonTheme: ElevatedButtonThemeData(
-    style: ElevatedButton.styleFrom(
+  return ThemeData(
+    useMaterial3: true,
+    fontFamily: 'Poppins',
+    brightness: brightness,
+    colorScheme: scheme,
+    scaffoldBackgroundColor: background,
+    appBarTheme: AppBarTheme(
+      backgroundColor: surface,
+      foregroundColor: onSurface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 1,
+    ),
+    cardTheme: CardThemeData(
+      color: surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 2,
+      margin: const EdgeInsets.all(8),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    listTileTheme: ListTileThemeData(iconColor: muted, textColor: onSurface),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: _turquoise,
+        foregroundColor: isDark ? Colors.black : Colors.white,
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
+        shape: rounded12,
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: _turquoise,
+        foregroundColor: isDark ? Colors.black : Colors.white,
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
+        shape: rounded12,
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: _turquoise,
+        side: const BorderSide(color: _turquoise),
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
+        shape: rounded12,
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(foregroundColor: _turquoise),
+    ),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
       backgroundColor: _turquoise,
-      foregroundColor: Colors.white,
-      padding: const EdgeInsets.symmetric(vertical: 14),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      foregroundColor: isDark ? Colors.black : Colors.white,
     ),
-  ),
-  outlinedButtonTheme: OutlinedButtonThemeData(
-    style: OutlinedButton.styleFrom(
-      foregroundColor: _turquoise,
-      side: const BorderSide(color: _turquoise),
-      padding: const EdgeInsets.symmetric(vertical: 14),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: isDark ? _darkSurface : Colors.grey.shade100,
+      hintStyle: TextStyle(color: isDark ? Colors.white54 : Colors.black45),
+      labelStyle: TextStyle(color: muted),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: outline),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: outline),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: _turquoise, width: 2),
+      ),
     ),
-  ),
-  textButtonTheme: TextButtonThemeData(
-    style: TextButton.styleFrom(
-      foregroundColor: _turquoise,
-      padding: const EdgeInsets.symmetric(vertical: 14),
+    textTheme: TextTheme(
+      titleLarge: TextStyle(
+        fontSize: 24,
+        fontWeight: FontWeight.bold,
+        color: onSurface,
+      ),
+      bodyLarge: TextStyle(color: isDark ? Colors.white70 : Colors.black87),
+      bodyMedium: TextStyle(color: isDark ? Colors.white70 : Colors.black87),
     ),
-  ),
-  inputDecorationTheme: InputDecorationTheme(
-    filled: true,
-    fillColor: Colors.grey.shade100,
-    hintStyle: const TextStyle(color: Colors.black45),
-    labelStyle: const TextStyle(color: Colors.black54),
-    enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: Colors.black26),
-    ),
-    focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: _turquoise, width: 2),
-    ),
-  ),
-  textTheme: const TextTheme(
-    titleLarge: TextStyle(
-      fontSize: 24,
-      fontWeight: FontWeight.bold,
-      color: Colors.black87,
-    ),
-    bodyLarge: TextStyle(color: Colors.black87),
-    bodyMedium: TextStyle(color: Colors.black87),
-  ),
-);
-
-/* ─────────────────────────────  TEMA OSCURO  ───────────────────────────── */
-
-final darkTheme = ThemeData(
-  fontFamily: 'Poppins',
-  brightness: Brightness.dark,
-  scaffoldBackgroundColor: _bg,
-  colorScheme: ColorScheme.fromSeed(
-    seedColor: _turquoise,
-    brightness: Brightness.dark,
-    background: _bg,
-    surface: _surface,
-  ),
-  useMaterial3: true,
-  appBarTheme: const AppBarTheme(
-    backgroundColor: _surface,
-    foregroundColor: Colors.white,
-    elevation: 1,
-  ),
-  cardTheme: const CardThemeData(
-    color: _surface,
-    elevation: 2,
-    margin: EdgeInsets.all(8),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.all(Radius.circular(20)),
-    ),
-  ),
-
-  listTileTheme: const ListTileThemeData(
-    tileColor: _surface,
-    iconColor: Colors.white70,
-    textColor: Colors.white,
-  ),
-  elevatedButtonTheme: ElevatedButtonThemeData(
-    style: ElevatedButton.styleFrom(
-      backgroundColor: _turquoise,
-      foregroundColor: Colors.black,
-      padding: const EdgeInsets.symmetric(vertical: 14),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-    ),
-  ),
-  outlinedButtonTheme: OutlinedButtonThemeData(
-    style: OutlinedButton.styleFrom(
-      foregroundColor: _turquoise,
-      side: const BorderSide(color: _turquoise),
-      padding: const EdgeInsets.symmetric(vertical: 14),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-    ),
-  ),
-  textButtonTheme: TextButtonThemeData(
-    style: TextButton.styleFrom(
-      foregroundColor: _turquoise,
-      padding: const EdgeInsets.symmetric(vertical: 14),
-    ),
-  ),
-  inputDecorationTheme: InputDecorationTheme(
-    filled: true,
-    fillColor: _surface,
-    hintStyle: const TextStyle(color: Colors.white54),
-    labelStyle: const TextStyle(color: Colors.white70),
-    enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: Colors.white30),
-    ),
-    focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: _turquoise, width: 2),
-    ),
-  ),
-  textTheme: const TextTheme(
-    titleLarge: TextStyle(
-      fontSize: 24,
-      fontWeight: FontWeight.bold,
-      color: Colors.white,
-    ),
-    bodyLarge: TextStyle(color: Colors.white70),
-    bodyMedium: TextStyle(color: Colors.white70),
-  ),
-);
+  );
+}

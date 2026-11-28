@@ -1,71 +1,41 @@
 import 'package:flutter/material.dart';
-import 'package:responsive_framework/responsive_framework.dart';
 
-typedef Validator = String? Function(String?);
+import 'input_form_field.dart';
 
-class PasswordField extends StatefulWidget {
-  final TextEditingController controller;
-  final String label;
-  final Validator? validator;
-
+/// Campo de contraseña: un [InputFormField] ya configurado.
+class PasswordField extends StatelessWidget {
   const PasswordField({
-    Key? key,
+    super.key,
     required this.controller,
     this.label = 'Contraseña',
     this.validator,
-  }) : super(key: key);
+    this.isNew = false,
+    this.textInputAction,
+    this.onFieldSubmitted,
+  });
 
-  @override
-  State<PasswordField> createState() => _PasswordFieldState();
-}
+  final TextEditingController controller;
+  final String label;
+  final String? Function(String?)? validator;
 
-class _PasswordFieldState extends State<PasswordField> {
-  bool _obscure = true;
-
-  OutlineInputBorder _border(BuildContext ctx, {required bool focused}) {
-    final theme = Theme.of(ctx);
-    final baseColor =
-        theme.brightness == Brightness.light
-            ? Colors.grey.shade300
-            : Colors.white24;
-    return OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(
-        color: focused ? theme.colorScheme.primary : baseColor,
-        width: focused ? 2 : 1,
-      ),
-    );
-  }
+  /// Contraseña que se está creando (ayuda a los gestores de contraseñas).
+  final bool isNew;
+  final TextInputAction? textInputAction;
+  final ValueChanged<String>? onFieldSubmitted;
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = ResponsiveBreakpoints.of(context).largerThan(TABLET);
-
-    return TextFormField(
-      controller: widget.controller,
-      obscureText: _obscure,
-      validator: widget.validator,
-      decoration: InputDecoration(
-        prefixIcon: Icon(
-          Icons.lock_outline,
-          color: Theme.of(context).iconTheme.color,
-        ),
-        labelText: widget.label,
-        filled: true,
-        fillColor: Theme.of(context).cardColor,
-        enabledBorder: _border(context, focused: false),
-        focusedBorder: _border(context, focused: true),
-        errorBorder: _border(context, focused: false),
-        focusedErrorBorder: _border(context, focused: true),
-        suffixIcon: IconButton(
-          iconSize: isDesktop ? 28 : 24,
-          icon: Icon(
-            _obscure ? Icons.visibility_off : Icons.visibility,
-            color: Theme.of(context).iconTheme.color,
-          ),
-          onPressed: () => setState(() => _obscure = !_obscure),
-        ),
-      ),
+    return InputFormField(
+      label: label,
+      icon: Icons.lock_outline,
+      controller: controller,
+      obscure: true,
+      validator: validator,
+      textInputAction: textInputAction,
+      onFieldSubmitted: onFieldSubmitted,
+      autofillHints: [
+        isNew ? AutofillHints.newPassword : AutofillHints.password,
+      ],
     );
   }
 }
