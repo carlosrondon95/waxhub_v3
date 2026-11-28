@@ -1,0 +1,156 @@
+rules_version = '2';
+
+// Reglas de seguridad de WaxHub.
+// Principio: cada usuario solo puede leer y escribir sus propios datos.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function userPath(uid) {
+      return /databases/$(database)/documents/usuarios/$(uid);
+    }
+
+    function usernamePath(key) {
+      return /databases/$(database)/documents/usernames/$(key);
+    }
+
+    // Campo de texto opcional con longitud máxima.
+    function strMax(d, field, max) {
+      return !(field in d)
+        || d[field] == null
+        || (d[field] is string && d[field].size() <= max);
+    }
+
+    // ───────────────────────── Perfil de usuario ─────────────────────────
+
+    function validProfile(d) {
+      return d.keys().hasOnly([
+          'nombre', 'nombreKey', 'nombreCambioCount', 'avatarUrl', 'createdAt',
+          'email'
+        ])
+        && d.nombre is string
+        && d.nombre.size() <= 30
+        && (!('nombreKey' in d)
+            || (d.nombreKey is string && d.nombreKey == d.nombre.trim().lower()))
+        && (!('nombreCambioCount' in d)
+            || (d.nombreCambioCount is int
+                && d.nombreCambioCount >= 0
+                && d.nombreCambioCount <= 2))
+        && strMax(d, 'avatarUrl', 500)
+        && strMax(d, 'email', 320);
+    }
+
+    // Si el perfil declara un nombre reservado, la reserva debe existir y ser suya.
+    function reservationOk(d) {
+      return !('nombreKey' in d)
+        || (existsAfter(usernamePath(d.nombreKey))
+            && getAfter(usernamePath(d.nombreKey)).data.uid == request.auth.uid);
+    }
+
+    // Máximo 2 cambios de nombre; el contador solo avanza al cambiarlo.
+    function nameChangeOk() {
+      let countBefore = resource.data.get('nombreCambioCount', 0);
+      let countAfter = request.resource.data.get('nombreCambioCount', 0);
+      return (request.resource.data.nombre == resource.data.nombre
+              && countAfter == countBefore)
+          || (request.resource.data.nombre != resource.data.nombre
+              && countAfter == countBefore + 1
+              && countAfter <= 2);
+    }
+
+    match /usuarios/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create: if isOwner(uid)
+        && validProfile(request.resource.data)
+        && request.resource.data.get('nombreCambioCount', 0) == 0
+        && reservationOk(request.resource.data);
+      allow update: if isOwner(uid)
+        && validProfile(request.resource.data)
+        && nameChangeOk()
+        && reservationOk(request.resource.data);
+      allow delete: if isOwner(uid);
+
+      // Listas personalizadas del usuario.
+      match /listas/{listId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.keys().hasOnly(['nombre', 'createdAt', 'updatedAt'])
+          && request.resource.data.nombre is string
+          && request.resource.data.nombre.size() >= 1
+          && request.resource.data.nombre.size() <= 40;
+      }
+    }
+
+    // ─────────────────── Reserva de nombres de usuario ───────────────────
+    // El id del documento es el nombre normalizado (minúsculas, sin espacios
+    // sobrantes). Se puede consultar un nombre concreto, pero no listarlos.
+
+    match /usernames/{key} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn()
+        && key.matches('^[^/]{3,30}$')
+        && key == key.lower()
+        && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && existsAfter(userPath(request.auth.uid))
+        && getAfter(userPath(request.auth.uid)).data.get('nombreKey', '') == key;
+      allow update: if false;
+      allow delete: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && (!existsAfter(userPath(request.auth.uid))
+            || getAfter(userPath(request.auth.uid)).data.get('nombreKey', '') != key);
+    }
+
+    // ─────────────────────────────── Discos ───────────────────────────────
+
+    function validRecord(d) {
+      return d.keys().hasOnly([
+          'userId', 'referencia', 'artista', 'titulo', 'genero', 'anio',
+          'sello', 'lugarCompra', 'descripcion', 'portadaUrl', 'favorito',
+          'estado', 'estilos', 'formato', 'pais', 'tracklist', 'listIds',
+          'addedAt', 'favoritedAt', 'updatedAt', 'timestamp'
+        ])
+        && d.userId is string
+        && d.titulo is string
+        && d.titulo.size() >= 1
+        && d.titulo.size() <= 200
+        && d.artista is string
+        && d.artista.size() <= 200
+        && strMax(d, 'referencia', 40)
+        && strMax(d, 'genero', 100)
+        && strMax(d, 'anio', 10)
+        && strMax(d, 'sello', 200)
+        && strMax(d, 'lugarCompra', 200)
+        && strMax(d, 'descripcion', 2000)
+        && strMax(d, 'portadaUrl', 1000)
+        && strMax(d, 'formato', 100)
+        && strMax(d, 'pais', 60)
+        && (!('favorito' in d) || d.favorito is bool)
+        && (!('estado' in d) || d.estado in ['coleccion', 'deseado'])
+        && (!('estilos' in d) || (d.estilos is list && d.estilos.size() <= 20))
+        && (!('tracklist' in d) || (d.tracklist is list && d.tracklist.size() <= 300))
+        && (!('listIds' in d) || (d.listIds is list && d.listIds.size() <= 50));
+    }
+
+    match /discos/{discoId} {
+      allow read: if signedIn() && resource.data.userId == request.auth.uid;
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && validRecord(request.resource.data);
+      allow update: if signedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && validRecord(request.resource.data);
+      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
+    }
+  }
+}

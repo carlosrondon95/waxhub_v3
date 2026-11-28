@@ -1,62 +1,63 @@
 name: waxhub_v3
-description: "A new Flutter project."
+description: "WaxHub: gestiona tu colección de vinilos."
 publish_to: none
 
-version: 1.0.0+1
+version: 2.0.0+2
 
 environment:
-  sdk: ">=3.7.0 <4.0.0"
+  sdk: ">=3.8.0 <4.0.0"
 
 dependencies:
   flutter:
     sdk: flutter
 
-  # State management
-  provider: ^6.0.0
+  # Estado
+  provider: ^6.1.5
 
-  # Firebase Core y servicios
-  firebase_core: ^3.13.0
-  firebase_analytics: ^11.4.5
-  firebase_auth: ^5.5.3
-  cloud_firestore: ^5.6.7
-  firebase_storage: ^12.4.5
-  flutter_typeahead: ^5.2.0
-  http: ^1.4.0
-  image_picker: ^1.1.2
-  uuid: ^4.5.1
-  flutter_keyboard_visibility: ^6.0.0
+  # Firebase (plan gratuito: solo Auth y Firestore)
+  firebase_core: ^5.1.0
+  firebase_auth: ^7.0.1
+  cloud_firestore: ^7.1.0
+  google_sign_in: ^7.2.0
+
+  # Navegación
+  go_router: ^17.0.0
+
+  # Red (BFF)
+  http: ^1.6.0
+
+  # Mapa (OpenStreetMap) y ubicación
+  flutter_map: ^8.2.2
+  latlong2: ^0.9.1
+  location: ^10.0.2
+
+  # Imágenes
+  cached_network_image: ^3.4.1
+  image_picker: ^1.2.1
+  flutter_svg: ^2.2.3
+
+  # UI y utilidades
+  flutter_typeahead: ^6.1.0
   responsive_framework: ^1.5.1
-
-  # Google Sign-In
-  google_sign_in: ^6.0.0
-
-  # Mapas, geolocalización y lugares
-  google_maps_flutter: ^2.2.0
-  flutter_google_maps_webservices: ^1.1.1
-  location: ^8.0.0
-
-  # Variables de entorno
-  flutter_dotenv: ^5.2.1
-
-  # Carga eficiente de imágenes
-  cached_network_image: ^3.2.3
-
-  # Cupertino Icons
+  font_awesome_flutter: ^10.9.1
   cupertino_icons: ^1.0.8
+  shared_preferences: ^2.5.3
+  url_launcher: ^6.3.2
+  flutter_local_notifications: ^20.1.0
+  package_info_plus: ^9.0.0
+  image: ^4.13.1
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^5.0.0
+  flutter_lints: ^6.0.0
 
 flutter:
   uses-material-design: true
 
   assets:
-    - .env
     - assets/images/
     - assets/icons/
-    - assets/fonts/
 
   fonts:
     - family: Poppins

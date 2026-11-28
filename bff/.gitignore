@@ -1,0 +1,22 @@
+# Dependencias
+node_modules/
+
+# Secretos locales: NUNCA se suben al repositorio (es público)
+.env
+.env.*
+!.env.example
+# Restos de la etapa en Cloudflare (pueden contener claves reales)
+.dev.vars
+.dev.vars.*
+.wrangler/
+
+# Estado local de Netlify (`netlify dev`, Blobs simulados)
+.netlify/
+
+# Salidas de build y tests
+dist/
+coverage/
+*.tsbuildinfo
+
+# Logs
+*.log

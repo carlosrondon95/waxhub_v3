@@ -44,8 +44,24 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# Environment variables (API keys)
+# Firebase (emuladores y despliegue)
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+
+# Configuración local (nunca claves en el repo)
 .env
-*.env
-assets/env/
-web/env.js
+.env.*
+config/*.local.json
+
+# Archivos generados por Flutter en cada plataforma
+**/Flutter/ephemeral/
+**/flutter/ephemeral/
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+ios/Runner/GeneratedPluginRegistrant.*
+macos/Flutter/GeneratedPluginRegistrant.swift
+
+# Local Netlify folder
+.netlify
